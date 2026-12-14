@@ -28,5 +28,5 @@ In the repository: **Settings > Pages > Source: GitHub Actions** (one-time).
 ## Notes
 
 - Food search and barcode lookup use [Open Food Facts](https://world.openfoodfacts.org). Everything else works with no connection.
-- Barcode scanning with the camera needs a browser that supports `BarcodeDetector` (Chrome on Android). On iPhone, type the number under the barcode or use the gram entry.
+- Barcode scanning uses the camera through ZXing (decoded in JavaScript), so it works in Safari on iPhone and Chrome on Android. It needs the https page and camera permission. Lookups use Open Food Facts and need a connection; typing the number or using Grams always works.
 - The plan, macro targets and dates live in `src/lib/plan.ts` and the app's Settings screen.

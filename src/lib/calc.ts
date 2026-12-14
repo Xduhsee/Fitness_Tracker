@@ -1,5 +1,6 @@
 import { addDays, diffDays, dow, fmtShort, range } from './dates';
-import { dayByKey, targetsFor, weekNumber } from './plan';
+import { dayByKey, weekNumber } from './plan';
+import { scheduleFor, targetsOn } from './schedule';
 import { kcalOf } from './types';
 import type { AppState, Daily, FoodEntry, Macro, Session, Settings, Weigh } from './types';
 
@@ -174,6 +175,8 @@ export type Report = {
   loggedDays: number;
   proteinDays: number;
   sessions: number;
+  planned: number;
+  restTaken: string[];
   topSets: { name: string; lb: number; reps: number; left?: number }[];
   sleep?: number;
   pt?: { extraSets: number; extraMin: number };
@@ -190,7 +193,7 @@ export function buildReport(s: AppState, date: string): Report {
   const n = dayTotals.length;
   const mean = (f: (t: ReturnType<typeof totals>) => number) => (n ? r0(dayTotals.reduce((a, x) => a + f(x.t), 0) / n) : undefined);
 
-  const proteinDays = dayTotals.filter((x) => x.t.p >= targetsFor(x.d, s.settings.targets, s.settings.programStart).p - 5).length;
+  const proteinDays = dayTotals.filter((x) => x.t.p >= targetsOn(s, x.d).p - 5).length;
 
   const sessions = s.sessions.filter((x) => x.date >= from && x.date <= date && x.finishedAt);
   const main = new Map<string, { name: string; lb: number; reps: number; left?: number }>();
@@ -228,6 +231,8 @@ export function buildReport(s: AppState, date: string): Report {
     loggedDays: n,
     proteinDays,
     sessions: sessions.length,
+    planned: scheduleFor(s, date) ? scheduleFor(s, date)!.slots.filter((x) => x.key).length : 5,
+    restTaken: s.restDays.filter((d) => d >= from && d <= date),
     topSets: [...main.values()],
     sleep: sleeps.length ? r1(sleeps.reduce((a, b) => a + b, 0) / sleeps.length) : undefined,
     pt: pt.length ? { extraSets: pt.reduce((a, b) => a + b.extraSets, 0), extraMin: pt.reduce((a, b) => a + b.extraMin, 0) } : undefined,
@@ -243,7 +248,8 @@ export function reportText(r: Report): string {
   L.push(`Waist: ${r.waist ?? 'n/a'} in${r.waistChange !== undefined ? ` (${r.waistChange > 0 ? '+' : ''}${r.waistChange})` : ''}`);
   L.push(`Avg intake: ${r.avgKcal ?? 'n/a'} kcal · ${r.avgP ?? '-'}P / ${r.avgC ?? '-'}C / ${r.avgF ?? '-'}F (${r.loggedDays}/7 days logged)`);
   L.push(`Protein on target: ${r.proteinDays}/${r.loggedDays || 7} days`);
-  L.push(`Sessions: ${r.sessions}/5`);
+  L.push(`Sessions: ${r.sessions}/${r.planned}${r.planned < 5 ? ' (schedule shifted)' : ''}`);
+  if (r.restTaken.length) L.push(`Rest days taken: ${r.restTaken.map(fmtShort).join(', ')}`);
   if (r.topSets.length) L.push(`Top sets: ${r.topSets.map((t) => `${t.name} ${t.lb}×${t.reps}${t.left !== undefined ? ` (${t.left} left)` : ''}`).join(', ')}`);
   L.push(`Sleep: ${r.sleep ?? 'n/a'} h avg`);
   if (r.pt) L.push(`Friday extras: ${r.pt.extraSets} sets, ${r.pt.extraMin} min`);

@@ -3,7 +3,7 @@ import { Confirm, Header, Icon, NumField, Sheet, toast } from '../components/ui'
 import { foodOn, r0, r1, scale, totals } from '../lib/calc';
 import { addDays, fmtLong, nowTime } from '../lib/dates';
 import * as off from '../lib/off';
-import { isTrainingDay, targetsFor } from '../lib/plan';
+import { isTrainingOn, targetsOn } from '../lib/schedule';
 import { actions, useStore } from '../lib/store';
 import { kcalOf, type FoodEntry, type Macro, type SavedFood } from '../lib/types';
 
@@ -22,7 +22,7 @@ export function Food({ today }: { today: string }) {
 
   const entries = foodOn(s, date);
   const tot = totals(entries);
-  const target = targetsFor(date, s.settings.targets, s.settings.programStart);
+  const target = targetsOn(s, date);
   const tKcal = kcalOf(target);
   const left = tKcal - tot.kcal;
   const meals = useMemo(() => {
@@ -38,7 +38,7 @@ export function Food({ today }: { today: string }) {
   return (
     <div className="stack">
       <Header
-        kicker={`${fmtLong(date)} · ${target.dietBreak ? 'diet break' : isTrainingDay(date) ? 'training day' : 'rest day'}`}
+        kicker={`${fmtLong(date)} · ${target.dietBreak ? 'diet break' : isTrainingOn(s, date) ? 'training day' : 'rest day'}`}
         title="Food"
         right={<span className="chip green">{tKcal.toLocaleString()} kcal</span>}
       />
@@ -441,21 +441,18 @@ function Search({ onPick }: { onPick: (p: off.Product) => void }) {
 
 // ---- scan
 
-type Detector = { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
-declare global {
-  interface Window {
-    BarcodeDetector?: new (o?: { formats: string[] }) => Detector;
-  }
-}
+type Controls = { stop: () => void };
 
 function Scan({ onPick }: { onPick: (p: off.Product) => void }) {
   const video = useRef<HTMLVideoElement>(null);
-  const stream = useRef<MediaStream | null>(null);
+  const controls = useRef<Controls | null>(null);
+  const run = useRef(0);
   const [code, setCode] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState(false);
-  const supported = typeof window !== 'undefined' && 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia;
+  const [starting, setStarting] = useState(false);
+  const supported = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
 
   const lookup = async (c: string) => {
     setBusy(true);
@@ -473,39 +470,57 @@ function Scan({ onPick }: { onPick: (p: off.Product) => void }) {
   };
 
   const stop = () => {
-    stream.current?.getTracks().forEach((t) => t.stop());
-    stream.current = null;
+    run.current++;
+    controls.current?.stop();
+    controls.current = null;
+    const v = video.current;
+    (v?.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop());
     setLive(false);
+    setStarting(false);
   };
   useEffect(() => stop, []);
 
+  // ZXing decodes frames in JavaScript, so it works in Safari on iPhone as well as Chrome.
   const start = async () => {
+    const id = ++run.current;
+    setMsg('');
+    setStarting(true);
+    setLive(true);
     try {
-      const det = new window.BarcodeDetector!({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
-      stream.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-      setLive(true);
-      await new Promise((r) => setTimeout(r, 50));
-      const v = video.current!;
-      v.srcObject = stream.current;
-      await v.play();
-      const loop = async () => {
-        if (!stream.current) return;
-        try {
-          const found = await det.detect(v);
-          if (found[0]) {
-            stop();
-            lookup(found[0].rawValue);
-            return;
-          }
-        } catch {
-          /* keep trying */
-        }
-        setTimeout(loop, 250);
-      };
-      loop();
-    } catch {
+      const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([import('@zxing/browser'), import('@zxing/library')]);
+      if (id !== run.current) return;
+      const hints = new Map<number, unknown>();
+      hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E]);
+      hints.set(DecodeHintType.TRY_HARDER, true);
+      const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 120 });
+      await new Promise((r) => setTimeout(r, 30)); // let the <video> mount
+      const c = await reader.decodeFromConstraints(
+        { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+        video.current!,
+        (result, _err, ctl) => {
+          if (!result || id !== run.current) return;
+          ctl.stop();
+          const text = result.getText();
+          stop();
+          lookup(text);
+        },
+      );
+      if (id !== run.current) c.stop();
+      else {
+        controls.current = c;
+        setStarting(false);
+      }
+    } catch (e) {
+      if (id !== run.current) return;
       stop();
-      setMsg('Camera blocked. Allow camera access for this site, or type the number under the barcode.');
+      const name = (e as { name?: string })?.name;
+      setMsg(
+        name === 'NotAllowedError' || name === 'SecurityError'
+          ? 'Camera blocked. Allow camera access for this site in your browser settings, or type the number under the barcode.'
+          : name === 'NotFoundError' || name === 'OverconstrainedError'
+            ? 'No camera found. Type the number under the barcode instead.'
+            : "Couldn't start the camera. Type the number under the barcode instead.",
+      );
     }
   };
 
@@ -514,14 +529,18 @@ function Scan({ onPick }: { onPick: (p: off.Product) => void }) {
       {supported ? (
         live ? (
           <>
-            <video ref={video} playsInline muted style={{ width: '100%', borderRadius: 14, background: '#000', aspectRatio: '4/3', objectFit: 'cover' }} />
+            <div style={{ position: 'relative' }}>
+              <video ref={video} playsInline muted autoPlay data-testid="scan-video" style={{ width: '100%', borderRadius: 14, background: '#000', aspectRatio: '4/3', objectFit: 'cover', display: 'block' }} />
+              <div aria-hidden style={{ position: 'absolute', left: '12%', right: '12%', top: '38%', bottom: '38%', border: '2px solid var(--green)', borderRadius: 10, boxShadow: '0 0 0 9999px rgba(0,0,0,.35)', pointerEvents: 'none' }} />
+            </div>
+            <p className="small muted" role="status">{starting ? 'Starting camera…' : 'Hold the barcode inside the box. Good light helps.'}</p>
             <button className="btn ghost block" onClick={stop}>Stop camera</button>
           </>
         ) : (
           <button className="btn primary block" onClick={start}><Icon name="scan" size={20} /> Scan a barcode</button>
         )
       ) : (
-        <p className="small muted">This browser can't scan with the camera. Type the number printed under the barcode instead.</p>
+        <p className="small muted">Camera scanning needs a secure (https) page and camera access. Type the number printed under the barcode instead.</p>
       )}
       <label className="field">
         <span>Or type the barcode number</span>

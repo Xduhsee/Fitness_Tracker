@@ -4,7 +4,9 @@ import { backupDue } from '../lib/backup';
 import { avg7, calibration, foodOn, r0, r1, totals, weekDelta, weightOn } from '../lib/calc';
 import { diffDays, dow, fmtLong, fmtShort } from '../lib/dates';
 import { listPhotos } from '../lib/photos';
-import { dayByDow, targetsFor, weekInfo, weekNumber } from '../lib/plan';
+import { weekInfo, weekNumber } from '../lib/plan';
+import { canRest, dayOn, isRestTaken, targetsOn } from '../lib/schedule';
+import { RestSheet } from '../components/Rest';
 import { FREE } from '../lib/session';
 import { actions, useStore } from '../lib/store';
 import { kcalOf } from '../lib/types';
@@ -18,6 +20,7 @@ export function Today({ today, go, open }: { today: string; go: (t: Tab) => void
   const [weigh, setWeigh] = useState(false);
   const [daily, setDaily] = useState(false);
   const [photoDue, setPhotoDue] = useState(false);
+  const [restSheet, setRestSheet] = useState(false);
 
   useEffect(() => {
     listPhotos()
@@ -31,11 +34,12 @@ export function Today({ today, go, open }: { today: string; go: (t: Tab) => void
 
   const wk = weekNumber(s.settings.programStart, today);
   const w = weekInfo(wk);
-  const target = targetsFor(today, s.settings.targets, s.settings.programStart);
+  const target = targetsOn(s, today);
+  const restTaken = isRestTaken(s, today);
   const tot = totals(foodOn(s, today));
   const tKcal = kcalOf(target);
   const left = tKcal - tot.kcal;
-  const day = wk === 0 ? undefined : dayByDow(dow(today));
+  const day = wk === 0 ? undefined : dayOn(s, today);
   const sess = s.sessions.find((x) => x.date === today && (day ? x.dayKey === day.key : x.dayKey === FREE));
   const anySess = s.sessions.find((x) => x.date === today);
   const dd = s.daily.find((x) => x.date === today);
@@ -89,7 +93,7 @@ export function Today({ today, go, open }: { today: string; go: (t: Tab) => void
       <div className="card">
         {wk === 0 || !day ? (
           <>
-            <div className="label">{wk === 0 ? 'Bridge week' : 'Recovery'}</div>
+            <div className="label">{wk === 0 ? 'Bridge week' : restTaken ? 'Rest day taken' : 'Recovery'}</div>
             <div className="sg" style={{ fontSize: 22, margin: '6px 0 4px' }}>{anySess ? anySess.title : wk === 0 ? 'Your current routine' : 'Rest day'}</div>
             <p className="small body" style={{ marginBottom: 12 }}>
               {wk === 0 ? `The new split starts ${fmtShort(s.settings.programStart)}. Until then, log what you lift as a free workout.` : 'No lifting. Sleep 7 to 8 hours and hit your protein.'}
@@ -98,6 +102,7 @@ export function Today({ today, go, open }: { today: string; go: (t: Tab) => void
               <button className="btn primary block" onClick={() => { startToday(today, FREE); go('train'); }}>{sess ? 'Open workout' : 'Start free workout'}</button>
             )}
             {wk !== 0 && anySess && <button className="btn ghost block" onClick={() => go('train')}>Open workout</button>}
+            {wk !== 0 && restTaken && !anySess && <button className="btn ghost block" onClick={() => setRestSheet(true)}>Undo rest day</button>}
           </>
         ) : (
           <>
@@ -117,6 +122,9 @@ export function Today({ today, go, open }: { today: string; go: (t: Tab) => void
             >
               {sess?.finishedAt ? 'View workout' : sess ? 'Continue workout' : 'Start workout'}
             </button>
+            {!sess && wk >= 1 && canRest(s, today) && (
+              <button className="link" style={{ display: 'block', margin: '6px auto 0' }} onClick={() => setRestSheet(true)}>Take a rest day instead</button>
+            )}
           </>
         )}
       </div>
@@ -153,10 +161,11 @@ export function Today({ today, go, open }: { today: string; go: (t: Tab) => void
 
       <div className="grid3">
         <Tile label="Steps" value={dd?.steps ? dd.steps.toLocaleString() : '–'} sub="of 10,000" onClick={() => setDaily(true)} />
-        <Tile label="Walk" value={dd?.walk ? 'Done' : day && dow(today) <= 3 ? '25 min' : '–'} sub={dow(today) <= 3 ? 'after lifting' : 'not today'} onClick={() => setDaily(true)} />
+        <Tile label="Walk" value={dd?.walk ? 'Done' : day && dow(today) !== 4 ? '25 min' : '–'} sub={day && dow(today) !== 4 ? 'after lifting' : 'not today'} onClick={() => setDaily(true)} />
         <Tile label="Water" value={`${r1((dd?.water ?? 0) / 128)} gal`} sub="of 1 gal" onClick={() => setDaily(true)} />
       </div>
 
+      {restSheet && <RestSheet date={today} on={!restTaken} onClose={() => setRestSheet(false)} />}
       {weigh && <LogWeight today={today} onClose={() => setWeigh(false)} />}
       {daily && <DailySheet date={today} onClose={() => setDaily(false)} />}
     </div>

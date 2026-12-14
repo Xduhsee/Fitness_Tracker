@@ -17,6 +17,7 @@ function fresh(): AppState {
     savedMeals: [],
     sessions: [],
     pt: [],
+    restDays: [],
   };
 }
 
@@ -43,6 +44,7 @@ export function normalize(raw: unknown): AppState {
     savedMeals: Array.isArray(r.savedMeals) ? r.savedMeals : [],
     sessions: Array.isArray(r.sessions) ? r.sessions : [],
     pt: Array.isArray(r.pt) ? r.pt : [],
+    restDays: Array.isArray(r.restDays) ? r.restDays : [],
   };
 }
 
@@ -180,6 +182,10 @@ export const actions = {
 
   logPT(p: PTLog) {
     update((s) => ({ ...s, pt: upsertBy(s.pt, p, (x) => x.date === p.date) }));
+  },
+
+  toggleRestDay(date: string, on: boolean) {
+    update((s) => ({ ...s, restDays: on ? [...new Set([...s.restDays, date])].sort() : s.restDays.filter((d) => d !== date) }));
   },
 
   markBackup() {

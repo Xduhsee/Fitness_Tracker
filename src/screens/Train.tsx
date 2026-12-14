@@ -3,7 +3,9 @@ import { Confirm, Header, Icon, NumField, SetInput, Sheet, toast } from '../comp
 import { est1RM, lastSets, liftHistory, liftKey, sessionVolume } from '../lib/calc';
 import { dow, fmtLong } from '../lib/dates';
 import { useTick } from '../lib/hooks';
-import { DAYS, dayByDow, dayByKey, weekInfo, weekNumber, type Day } from '../lib/plan';
+import { DAYS, dayByKey, weekInfo, weekNumber, type Day } from '../lib/plan';
+import { canRest, dayOn, isRestTaken } from '../lib/schedule';
+import { RestSheet } from '../components/Rest';
 import { FREE, buildSession, buildSets, bumpHint, defFor, fmtSets, mmss, round5 } from '../lib/session';
 import { actions, getState, useStore } from '../lib/store';
 import { startRest } from '../lib/timer';
@@ -22,7 +24,9 @@ export function Train({ today }: { today: string }) {
   const [view, setView] = useState<'session' | 'history'>('session');
   const wk = weekNumber(s.settings.programStart, today);
   const w = weekInfo(wk);
-  const defaultKey = wk === 0 ? FREE : dayByDow(dow(today))?.key ?? 'rest';
+  const defaultKey = wk === 0 ? FREE : dayOn(s, today)?.key ?? 'rest';
+  const [restSheet, setRestSheet] = useState(false);
+  const restTaken = isRestTaken(s, today);
   const [pick, setPick] = useState<string | undefined>();
   const key = pick ?? defaultKey;
   const sess = s.sessions.find((x) => x.date === today && x.dayKey === key);
@@ -70,15 +74,20 @@ export function Train({ today }: { today: string }) {
       </div>
 
       {key === 'rest' && !sess && (
-        <div className="card">
-          <p className="body">No lifting today. Walk, eat, sleep. Pick a day above to make up a missed session.</p>
+        <div className="card stack">
+          <div className="label">{restTaken ? 'Rest day taken' : 'Rest day'}</div>
+          <p className="body">
+            {restTaken ? "You took today off. This week's sessions have been moved forward." : 'No lifting today. Walk, eat, sleep. Pick a day above to make up a missed session.'}
+          </p>
+          {restTaken && <button className="btn ghost block" onClick={() => setRestSheet(true)}>Undo rest day</button>}
         </div>
       )}
 
       {!sess && key !== 'rest' && <Preview today={today} dayKey={key} day={day} week={wk} />}
       {sess && <SessionView key={sess.id} sess={sess} week={wk} />}
 
-      <Conditioning today={today} dow={dow(today)} />
+      <Conditioning today={today} dow={dow(today)} lifting={!!sess || !!dayOn(s, today)} />
+      {restSheet && <RestSheet date={today} on={!restTaken} onClose={() => setRestSheet(false)} />}
     </div>
   );
 }
@@ -87,6 +96,7 @@ export function Train({ today }: { today: string }) {
 
 function Preview({ today, dayKey, day, week }: { today: string; dayKey: string; day?: Day; week: number }) {
   const s = useStore();
+  const [rest, setRest] = useState(false);
   const start = () => actions.saveSession(buildSession(today, day, week, s.sessions));
   return (
     <>
@@ -112,6 +122,10 @@ function Preview({ today, dayKey, day, week }: { today: string; dayKey: string; 
       <button className="btn primary block" onClick={start} data-testid={`start-${dayKey}`}>
         Start workout
       </button>
+      {week >= 1 && week <= 16 && canRest(s, today) && (
+        <button className="btn ghost block" onClick={() => setRest(true)}>Take a rest day</button>
+      )}
+      {rest && <RestSheet date={today} on onClose={() => setRest(false)} />}
     </>
   );
 }
@@ -434,7 +448,7 @@ function Finish({ sess, onClose }: { sess: Session; onClose: () => void }) {
 
 // ------------------------------------------------------------------ walk + Friday PT
 
-function Conditioning({ today, dow: d }: { today: string; dow: number }) {
+function Conditioning({ today, dow: d, lifting }: { today: string; dow: number; lifting: boolean }) {
   const s = useStore();
   const daily = s.daily.find((x) => x.date === today);
   const pt = s.pt.find((x) => x.date === today);
@@ -448,7 +462,7 @@ function Conditioning({ today, dow: d }: { today: string; dow: number }) {
   const over = (sets ?? 0) > 4 || (min ?? 0) > 10;
   return (
     <>
-      {d <= 3 && (
+      {d !== 4 && lifting && (
         <button className="card row between" style={{ color: 'inherit', textAlign: 'left', width: '100%' }} onClick={() => actions.setDaily(today, { walk: !daily?.walk })} aria-pressed={!!daily?.walk}>
           <span>
             <span className="label" style={{ display: 'block' }}>After lifting</span>

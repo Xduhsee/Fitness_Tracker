@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Header } from '../components/ui';
 import { addDays, DOW_SHORT, fmtLong, fmtShort } from '../lib/dates';
 import { DAYS, targetsFor, weekInfo, weekNumber, weekStart } from '../lib/plan';
+import { canRest, scheduleFor } from '../lib/schedule';
+import { RestSheet } from '../components/Rest';
 import { useStore } from '../lib/store';
 import { kcalOf } from '../lib/types';
 
@@ -25,6 +27,8 @@ export function Plan({ today }: { today: string }) {
   const w = weekInfo(sel)!;
   const start = weekStart(programStart, sel);
   const end = addDays(start, 6);
+  const sch = scheduleFor(s, start);
+  const [restFor, setRestFor] = useState<null | { date: string; on: boolean }>(null);
 
   return (
     <div className="stack">
@@ -68,22 +72,37 @@ export function Plan({ today }: { today: string }) {
       </div>
 
       <div className="card tight">
-        <div className="label" style={{ paddingTop: 4 }}>Days this week</div>
-        {DAYS.map((d, i) => {
-          const date = addDays(start, i);
-          const done = s.sessions.find((x) => x.dayKey === d.key && x.date >= start && x.date <= end && x.finishedAt);
-          const isToday = date === today;
+        <div className="row between" style={{ paddingTop: 4 }}>
+          <div className="label">Days this week</div>
+          {sch && <span className="small muted">Tap a day to take it off</span>}
+        </div>
+        {sch?.slots.map((slot, i) => {
+          const title = slot.key ? DAYS.find((d) => d.key === slot.key)!.title : null;
+          const done = slot.key ? s.sessions.find((x) => x.dayKey === slot.key && x.date >= start && x.date <= end && x.finishedAt) : undefined;
+          const isToday = slot.date === today;
+          const tappable = slot.rest || canRest(s, slot.date);
           return (
-            <div key={d.key} className="listrow" style={{ background: isToday ? '#17171d' : undefined, borderRadius: isToday ? 10 : 0, padding: isToday ? '0 8px' : 0 }}>
-              <span className="sg" style={{ width: 40, fontSize: 13, color: done ? 'var(--muted)' : 'var(--text)' }}>{DOW_SHORT[i].toUpperCase()}</span>
-              <span className="grow" style={{ color: done ? 'var(--muted)' : 'var(--text)', fontSize: 14 }}>{d.title}</span>
+            <button
+              key={slot.date}
+              className="listrow"
+              disabled={!tappable}
+              aria-label={`${DOW_SHORT[i]} ${fmtShort(slot.date)}: ${slot.rest ? 'rest day taken' : title ?? 'rest'}${slot.moved ? ', moved' : ''}`}
+              onClick={() => setRestFor({ date: slot.date, on: !slot.rest })}
+              style={{ width: '100%', background: isToday ? '#17171d' : 'none', border: 0, borderBottom: '1px solid var(--line)', borderRadius: isToday ? 10 : 0, padding: isToday ? '0 8px' : 0, textAlign: 'left', color: 'inherit' }}
+            >
+              <span className="sg" style={{ width: 40, fontSize: 13, color: done || !title ? 'var(--muted)' : 'var(--text)' }}>{DOW_SHORT[i].toUpperCase()}</span>
+              <span className="grow" style={{ color: done || !title ? 'var(--muted)' : 'var(--text)', fontSize: 14 }}>
+                {slot.rest ? 'Rest day (taken)' : title ?? (i < 5 ? 'Rest' : 'Rest')}
+                {slot.moved && <span className="small purple"> · moved</span>}
+              </span>
               {done && <span className="green small" aria-label="Completed">Done</span>}
               {isToday && !done && <span className="green small" style={{ fontWeight: 700, letterSpacing: '.08em' }}>TODAY</span>}
-            </div>
+            </button>
           );
         })}
-        <div className="listrow"><span className="sg muted" style={{ width: 40, fontSize: 13 }}>SAT</span><span className="muted small">Rest · check-in</span></div>
-        <div className="listrow"><span className="sg muted" style={{ width: 40, fontSize: 13 }}>SUN</span><span className="muted small">Rest</span></div>
+        {sch && sch.dropped.length > 0 && (
+          <p className="small red" style={{ padding: '8px 0' }}>Skipped this week: {sch.dropped.map((k) => DAYS.find((d) => d.key === k)!.title).join(', ')}.</p>
+        )}
       </div>
 
       <div className="grid2">
@@ -99,6 +118,8 @@ export function Plan({ today }: { today: string }) {
         })}
       </div>
       {w.dietBreak && <p className="small purple">Diet break: carbs are +75 g on every day this week.</p>}
+
+      {restFor && <RestSheet date={restFor.date} on={restFor.on} onClose={() => setRestFor(null)} />}
 
       <p className="small muted">Plan runs Monday to Friday. Weigh in every morning and send the Saturday check-in. {sel === cur ? `Today is ${fmtLong(today)}.` : ''}</p>
     </div>

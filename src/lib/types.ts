@@ -93,6 +93,7 @@ export type AppState = {
   savedMeals: SavedMeal[];
   sessions: Session[];
   pt: PTLog[];
+  restDays: string[]; // dates the user took off; the week's sessions slide forward
 };
 
 export type PhotoMeta = { id: string; date: string; label: 'Front' | 'Side' | 'Back'; };
