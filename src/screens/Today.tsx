@@ -7,6 +7,7 @@ import { listPhotos } from '../lib/photos';
 import { weekInfo, weekNumber } from '../lib/plan';
 import { canRest, dayOn, isRestTaken, targetsOn } from '../lib/schedule';
 import { RestSheet } from '../components/Rest';
+import { VersionTag } from '../components/Version';
 import { FREE } from '../lib/session';
 import { actions, useStore } from '../lib/store';
 import { kcalOf } from '../lib/types';
@@ -164,6 +165,8 @@ export function Today({ today, go, open }: { today: string; go: (t: Tab) => void
         <Tile label="Walk" value={dd?.walk ? 'Done' : day && dow(today) !== 4 ? '25 min' : '–'} sub={day && dow(today) !== 4 ? 'after lifting' : 'not today'} onClick={() => setDaily(true)} />
         <Tile label="Water" value={`${r1((dd?.water ?? 0) / 128)} gal`} sub="of 1 gal" onClick={() => setDaily(true)} />
       </div>
+
+      <div className="center"><VersionTag onClick={() => open('settings')} /></div>
 
       {restSheet && <RestSheet date={today} on={!restTaken} onClose={() => setRestSheet(false)} />}
       {weigh && <LogWeight today={today} onClose={() => setWeigh(false)} />}

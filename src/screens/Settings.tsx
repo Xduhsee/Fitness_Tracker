@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { VersionCard } from '../components/Version';
 import { Confirm, Header, Icon, NumField, toast } from '../components/ui';
 import { exportAll, exportCsv, importAll } from '../lib/backup';
 import { fmtShort } from '../lib/dates';
@@ -101,7 +102,8 @@ export function Settings({ onBack }: { onBack: () => void }) {
         <div className="label">Danger zone</div>
         <button className="btn danger block" onClick={() => setWipe(true)}>Erase all data</button>
       </div>
-      <p className="small muted center">Fitness Tracker v1.0 · food data from Open Food Facts</p>
+      <VersionCard />
+      <p className="small muted center">Food data from Open Food Facts</p>
 
       {pending && (
         <Confirm

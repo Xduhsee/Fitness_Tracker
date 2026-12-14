@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Icon, Toast } from './components/ui';
+import { UpdateBar } from './components/Version';
 import { useTick, useToday } from './lib/hooks';
 import { requestPersistence } from './lib/store';
 import { addRest, stopRest, useRest } from './lib/timer';
@@ -57,6 +58,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <UpdateBar />
       <main className="scroll" id="main" style={timer ? { paddingBottom: "calc(168px + var(--safe-b))" } : undefined}>
         {overlay === 'settings' ? (
           <Settings onBack={closeOverlay} />
