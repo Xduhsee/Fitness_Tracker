@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 // ---------------------------------------------------------------- icons
 
@@ -68,18 +69,52 @@ export function Toast() {
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  const back = useRef<HTMLDivElement>(null);
+  // Parents pass a new onClose on every render. Keep the latest in a ref so the effect below
+  // runs once; re-running it stole focus from the field being typed in and closed the iPhone keyboard.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    ref.current?.focus();
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const el = ref.current;
+    if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const all = document.querySelectorAll('.sheet-back');
+      if (all[all.length - 1] === back.current) closeRef.current();
+    };
     window.addEventListener('keydown', key);
     return () => {
       window.removeEventListener('keydown', key);
-      prev?.focus?.();
+      prev?.focus?.({ preventScroll: true });
     };
-  }, [onClose]);
-  return (
-    <div className="sheet-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
+  }, []);
+
+  // On iPhone the keyboard shrinks the visual viewport but not the layout viewport.
+  // Follow the visual viewport so the sheet and its buttons stay above the keyboard.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const b = back.current;
+    if (!vv || !b) return;
+    const fit = () => {
+      b.style.top = `${vv.offsetTop}px`;
+      b.style.bottom = 'auto';
+      b.style.height = `${vv.height}px`;
+    };
+    fit();
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+    return () => {
+      vv.removeEventListener('resize', fit);
+      vv.removeEventListener('scroll', fit);
+    };
+  }, []);
+
+  // Rendered at the top of <body>. Inside the scrolling page area, iOS Safari traps the sheet
+  // under the tab bar no matter how high its z-index is.
+  return createPortal(
+    <div ref={back} className="sheet-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1}>
         <div className="sheet-grab" />
         <div className="sheet-head">
@@ -90,8 +125,14 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
         </div>
         <div className="sheet-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
+}
+
+/** Buttons that must always be reachable. Sticks to the bottom of the sheet while its content scrolls. */
+export function SheetActions({ children }: { children: ReactNode }) {
+  return <div className="sheet-actions">{children}</div>;
 }
 
 // ---------------------------------------------------------------- inputs
@@ -334,10 +375,12 @@ export function Confirm({ title, body, action, onYes, onNo }: { title: string; b
   return (
     <Sheet title={title} onClose={onNo}>
       <p className="body">{body}</p>
-      <div className="row">
-        <button className="btn ghost grow" onClick={onNo}>Cancel</button>
-        <button className="btn danger grow" onClick={onYes}>{action}</button>
-      </div>
+      <SheetActions>
+        <div className="row">
+          <button className="btn ghost grow" onClick={onNo}>Cancel</button>
+          <button className="btn danger grow" onClick={onYes}>{action}</button>
+        </div>
+      </SheetActions>
     </Sheet>
   );
 }

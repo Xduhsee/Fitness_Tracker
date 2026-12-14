@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Confirm, Header, Icon, NumField, SetInput, Sheet, toast } from '../components/ui';
+import { Confirm, Header, Icon, NumField, SetInput, Sheet, toast, SheetActions } from '../components/ui';
 import { est1RM, lastSets, liftHistory, liftKey, sessionVolume } from '../lib/calc';
 import { dow, fmtLong } from '../lib/dates';
 import { useTick } from '../lib/hooks';
@@ -382,7 +382,9 @@ function AddExercise({ onAdd, onClose }: { onAdd: (name: string) => void; onClos
       {matches.map((m) => (
         <button key={m} className="listrow btn ghost" style={{ justifyContent: 'flex-start', height: 44 }} onClick={() => onAdd(m)}>{m}</button>
       ))}
-      <button className="btn primary block" disabled={!name.trim()} onClick={() => onAdd(name.trim())}>Add</button>
+      <SheetActions>
+        <button className="btn primary block" disabled={!name.trim()} onClick={() => onAdd(name.trim())}>Add</button>
+      </SheetActions>
     </Sheet>
   );
 }
@@ -426,7 +428,7 @@ function Finish({ sess, onClose }: { sess: Session; onClose: () => void }) {
             {result.prs.map((p) => <div key={p} className="sg" style={{ fontSize: 16, marginTop: 4 }}>{p}</div>)}
           </div>
         )}
-        <button className="btn primary block" onClick={onClose}>Done</button>
+        <SheetActions><button className="btn primary block" onClick={onClose}>Done</button></SheetActions>
       </Sheet>
     );
   }
@@ -441,7 +443,7 @@ function Finish({ sess, onClose }: { sess: Session; onClose: () => void }) {
         <span>Note (optional)</span>
         <textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
-      <button className="btn primary block" onClick={finish}>Save workout</button>
+      <SheetActions><button className="btn primary block" onClick={finish}>Save workout</button></SheetActions>
     </Sheet>
   );
 }

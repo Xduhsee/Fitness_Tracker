@@ -60,7 +60,7 @@ export function Settings({ onBack }: { onBack: () => void }) {
       <div className="card stack">
         <div className="label">Program</div>
         <div className="grid2">
-          <label className="field"><span>Week 1 starts (Monday)</span><input className="input text" type="date" value={st.programStart} onChange={(e) => e.target.value && actions.setSettings({ programStart: e.target.value })} /></label>
+          <label className="field"><span>Week 1 (Monday)</span><input className="input text" type="date" value={st.programStart} onChange={(e) => e.target.value && actions.setSettings({ programStart: e.target.value })} /></label>
           <label className="field"><span>Goal date</span><input className="input text" type="date" value={st.goalDate} onChange={(e) => e.target.value && actions.setSettings({ goalDate: e.target.value })} /></label>
           <label className="field"><span>Calibration starts</span><input className="input text" type="date" value={st.calStart} onChange={(e) => e.target.value && actions.setSettings({ calStart: e.target.value })} /></label>
           <label className="field"><span>Calorie reset on</span><input className="input text" type="date" value={st.resetDate} onChange={(e) => e.target.value && actions.setSettings({ resetDate: e.target.value })} /></label>

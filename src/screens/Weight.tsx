@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Header, Icon, Legend, LineChart, NumField, Sheet, Tile, toast, type Series } from '../components/ui';
+import { Header, Icon, Legend, LineChart, NumField, Sheet, Tile, toast, type Series, SheetActions } from '../components/ui';
 import { avg7, calibration, retarget, r0, r1, weeklyAvgKcal, weekDelta, weightOn } from '../lib/calc';
 import { addDays, diffDays, fmtLong, fmtShort } from '../lib/dates';
 import { actions, useStore } from '../lib/store';
@@ -136,18 +136,20 @@ export function LogWeight({ today, onClose }: { today: string; onClose: () => vo
         <span>Date</span>
         <input className="input text" type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
       </label>
-      <button
-        className="btn primary block"
-        disabled={!lb || lb < 60 || lb > 700}
-        onClick={() => {
-          actions.logWeight(date, r1(lb!));
-          toast('Weight saved');
-          onClose();
-        }}
-      >
-        Save
-      </button>
       {lb !== undefined && (lb < 60 || lb > 700) && <p className="small red">That doesn't look like pounds.</p>}
+      <SheetActions>
+        <button
+          className="btn primary block"
+          disabled={!lb || lb < 60 || lb > 700}
+          onClick={() => {
+            actions.logWeight(date, r1(lb!));
+            toast('Weight saved');
+            onClose();
+          }}
+        >
+          Save weigh-in
+        </button>
+      </SheetActions>
     </Sheet>
   );
 }
@@ -166,17 +168,19 @@ function LogMeas({ today, onClose }: { today: string; onClose: () => void }) {
         <NumField label="Chest" unit="in" value={chest} onChange={setChest} />
         <NumField label="Arm" unit="in" value={arm} onChange={setArm} />
       </div>
-      <button
-        className="btn primary block"
-        disabled={!waist && !chest && !arm}
-        onClick={() => {
-          actions.logMeas({ date: today, waist, chest, arm });
-          toast('Measurements saved');
-          onClose();
-        }}
-      >
-        Save for {fmtShort(today)}
-      </button>
+      <SheetActions>
+        <button
+          className="btn primary block"
+          disabled={!waist && !chest && !arm}
+          onClick={() => {
+            actions.logMeas({ date: today, waist, chest, arm });
+            toast('Measurements saved');
+            onClose();
+          }}
+        >
+          Save for {fmtShort(today)}
+        </button>
+      </SheetActions>
     </Sheet>
   );
 }
@@ -211,18 +215,20 @@ function Calibrate({ today, onClose }: { today: string; onClose: () => void }) {
           {belowFloor && <p className="red" style={{ marginTop: 6 }}>That lands under your {s.settings.calorieFloor.toLocaleString()} kcal floor. Eat at the floor and send me the numbers.</p>}
         </div>
       )}
-      <button
-        className="btn primary block"
-        disabled={!c.ready || !next || belowFloor || today < resetDate}
-        onClick={() => {
-          actions.setSettings({ targets: next!, resetApplied: today });
-          toast('Targets updated');
-          onClose();
-        }}
-      >
-        {today < resetDate ? `Available on ${fmtShort(resetDate)}` : 'Apply new targets'}
-      </button>
       {s.settings.resetApplied && <p className="small muted">Last applied {fmtShort(s.settings.resetApplied)}.</p>}
+      <SheetActions>
+        <button
+          className="btn primary block"
+          disabled={!c.ready || !next || belowFloor || today < resetDate}
+          onClick={() => {
+            actions.setSettings({ targets: next!, resetApplied: today });
+            toast('Targets updated');
+            onClose();
+          }}
+        >
+          {today < resetDate ? `Available on ${fmtShort(resetDate)}` : 'Apply new targets'}
+        </button>
+      </SheetActions>
     </Sheet>
   );
 }

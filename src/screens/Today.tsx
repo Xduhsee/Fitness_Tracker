@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Header, Icon, MacroBar, NumField, Ring, Sheet, Tile } from '../components/ui';
+import { Header, Icon, MacroBar, NumField, Ring, Sheet, Tile, SheetActions } from '../components/ui';
 import { backupDue } from '../lib/backup';
 import { avg7, calibration, foodOn, r0, r1, totals, weekDelta, weightOn } from '../lib/calc';
 import { diffDays, dow, fmtLong, fmtShort } from '../lib/dates';
@@ -201,7 +201,7 @@ function DailySheet({ date, onClose }: { date: string; onClose: () => void }) {
         <span>Pain or issues</span>
         <input className="input text" value={d?.pain ?? ''} onChange={(e) => set({ pain: e.target.value })} placeholder="None" />
       </label>
-      <button className="btn primary block" onClick={onClose}>Done</button>
+      <SheetActions><button className="btn primary block" onClick={onClose}>Done</button></SheetActions>
     </Sheet>
   );
 }

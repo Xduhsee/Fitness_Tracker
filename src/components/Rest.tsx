@@ -1,4 +1,4 @@
-import { Sheet, toast } from './ui';
+import { Sheet, SheetActions, toast } from './ui';
 import { DOW_SHORT, fmtLong } from '../lib/dates';
 import { DAYS } from '../lib/plan';
 import { canRest, scheduleFor } from '../lib/schedule';
@@ -16,7 +16,7 @@ export function RestSheet({ date, on, onClose }: { date: string; on: boolean; on
     return (
       <Sheet title="Rest day" onClose={onClose}>
         <p className="body">Rest days only shift sessions while the 16-week plan is running.</p>
-        <button className="btn ghost block" onClick={onClose}>OK</button>
+        <SheetActions><button className="btn ghost block" onClick={onClose}>OK</button></SheetActions>
       </Sheet>
     );
   }
@@ -50,7 +50,7 @@ export function RestSheet({ date, on, onClose }: { date: string; on: boolean; on
         </p>
       )}
       {on && !ok && <p className="small red" role="alert">You already logged sets on this day, so it can't be a rest day.</p>}
-      <div className="row">
+      <SheetActions><div className="row">
         <button className="btn ghost grow" onClick={onClose}>Cancel</button>
         <button
           className="btn primary grow"
@@ -63,7 +63,7 @@ export function RestSheet({ date, on, onClose }: { date: string; on: boolean; on
         >
           {on ? 'Take rest day' : 'Undo'}
         </button>
-      </div>
+      </div></SheetActions>
     </Sheet>
   );
 }

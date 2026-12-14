@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Confirm, Header, Icon, NumField, Sheet, toast } from '../components/ui';
+import { Confirm, Header, Icon, NumField, Sheet, toast, SheetActions } from '../components/ui';
 import { foodOn, r0, r1, scale, totals } from '../lib/calc';
 import { addDays, fmtLong, nowTime } from '../lib/dates';
 import * as off from '../lib/off';
@@ -97,7 +97,7 @@ export function Food({ today }: { today: string }) {
               </div>
               <div className="row" style={{ gap: 6 }}>
                 <span className="purple small" style={{ fontWeight: 600 }}>{t.kcal} kcal · {r0(t.p)} g protein</span>
-                <button className="icon-btn" style={{ width: 36, height: 36 }} aria-label={`Meal ${n} options`} onClick={() => setMealMenu(n)}>
+                <button className="icon-btn" style={{ width: 44, height: 44 }} aria-label={`Meal ${n} options`} onClick={() => setMealMenu(n)}>
                   <Icon name="plus" size={18} />
                 </button>
               </div>
@@ -161,17 +161,19 @@ function MealMenu({ meal, entries, onClose, onAdd }: { meal: number; entries: Fo
         <span>Save this meal as</span>
         <input className="input text" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
-      <button
-        className="btn ghost block"
-        disabled={!name.trim()}
-        onClick={() => {
-          actions.saveMeal({ name: name.trim(), items: entries.map((e) => ({ name: e.name, grams: e.grams, p: e.p, c: e.c, f: e.f, other: e.other })) });
-          toast('Meal saved');
-          onClose();
-        }}
-      >
-        Save as a meal
-      </button>
+      <SheetActions>
+        <button
+          className="btn primary block"
+          disabled={!name.trim() || entries.length === 0}
+          onClick={() => {
+            actions.saveMeal({ name: name.trim(), items: entries.map((e) => ({ name: e.name, grams: e.grams, p: e.p, c: e.c, f: e.f, other: e.other })) });
+            toast('Meal saved');
+            onClose();
+          }}
+        >
+          {entries.length === 0 ? 'Add foods first to save a meal' : 'Save as a meal'}
+        </button>
+      </SheetActions>
     </Sheet>
   );
 }
@@ -318,10 +320,12 @@ function Manual({ onAdd }: { onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>, keep
         Save to my foods{!name.trim() ? ' (give it a name first)' : ''}
       </label>
 
-      <div className="row">
-        <button className="btn ghost grow" disabled={!valid} onClick={() => { onAdd(build(), true); reset(); }}>Add + another</button>
-        <button className="btn primary grow" disabled={!valid} onClick={() => onAdd(build())}>Add</button>
-      </div>
+      <SheetActions>
+        <div className="row">
+          <button className="btn ghost grow" disabled={!valid} onClick={() => { onAdd(build(), true); reset(); }}>Add + another</button>
+          <button className="btn primary grow" disabled={!valid} onClick={() => onAdd(build())}>Add</button>
+        </div>
+      </SheetActions>
     </div>
   );
 }
@@ -361,25 +365,27 @@ function AmountSheet({ target, onAdd, onClose }: { target: AmountTarget; onAdd: 
         <div className="sg" style={{ fontSize: 24 }}>{kcal} <span className="muted small" style={{ fontWeight: 500 }}>kcal</span></div>
         <div className="small muted">{m.p} P · {m.c} C · {m.f} F</div>
       </div>
-      {per100 && <p className="small muted">Per 100 g: {per100.p} P · {per100.c} C · {per100.f} F</p>}
+      {per100 && <p className="small muted">Per 100 g: {r1(per100.p)} P · {r1(per100.c)} C · {r1(per100.f)} F</p>}
       {target.kind === 'product' && (
         <label className="row small body" style={{ minHeight: 44 }}>
           <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} style={{ width: 22, height: 22, accentColor: '#39FF14' }} />
           Save to my foods
         </label>
       )}
-      <button
-        className="btn primary block"
-        disabled={!qty || qty <= 0}
-        onClick={() => {
-          if (target.kind === 'product' && save) {
-            actions.saveFood({ name: target.product.name, per100: target.product.per100, barcode: target.product.code || undefined });
-          }
-          onAdd({ name, grams: per100 ? qty : undefined, ...m, kcal, src: target.kind === 'product' ? (target.product.code ? 'scan' : 'search') : 'saved' });
-        }}
-      >
-        Add
-      </button>
+      <SheetActions>
+        <button
+          className="btn primary block"
+          disabled={!qty || qty <= 0}
+          onClick={() => {
+            if (target.kind === 'product' && save) {
+              actions.saveFood({ name: target.product.name, per100: target.product.per100, barcode: target.product.code || undefined });
+            }
+            onAdd({ name, grams: per100 ? qty : undefined, ...m, kcal, src: target.kind === 'product' ? (target.product.code ? 'scan' : 'search') : 'saved' });
+          }}
+        >
+          Add to meal
+        </button>
+      </SheetActions>
     </Sheet>
   );
 }
@@ -704,18 +710,20 @@ function EditEntry({ entry, onClose }: { entry: FoodEntry; onClose: () => void }
         <span className="label">Total</span>
         <span className="sg" style={{ fontSize: 22 }}>{kcal} kcal</span>
       </div>
-      <div className="row">
-        <button className="btn danger grow" onClick={() => setDel(true)}>Delete</button>
-        <button
-          className="btn primary grow"
-          onClick={() => {
-            actions.updateFood(entry.id, { name: name.trim() || entry.name, grams, p: m.p, c: m.c, f: m.f, other, kcal, meal });
-            onClose();
-          }}
-        >
-          Save
-        </button>
-      </div>
+      <SheetActions>
+        <div className="row">
+          <button className="btn danger grow" onClick={() => setDel(true)}>Delete</button>
+          <button
+            className="btn primary grow"
+            onClick={() => {
+              actions.updateFood(entry.id, { name: name.trim() || entry.name, grams, p: m.p, c: m.c, f: m.f, other, kcal, meal });
+              onClose();
+            }}
+          >
+            Save
+          </button>
+        </div>
+      </SheetActions>
       {del && (
         <Confirm
           title="Delete this entry?"
