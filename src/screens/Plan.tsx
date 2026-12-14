@@ -1,0 +1,106 @@
+import { useState } from 'react';
+import { Header } from '../components/ui';
+import { addDays, DOW_SHORT, fmtLong, fmtShort } from '../lib/dates';
+import { DAYS, targetsFor, weekInfo, weekNumber, weekStart } from '../lib/plan';
+import { useStore } from '../lib/store';
+import { kcalOf } from '../lib/types';
+
+function mainSummary(rows: { reps: string; pct: number }[]): string {
+  const out: string[] = [];
+  for (let i = 0; i < rows.length; ) {
+    let j = i;
+    while (j + 1 < rows.length && rows[j + 1].reps === rows[i].reps && rows[j + 1].pct === rows[i].pct) j++;
+    const n = j - i + 1;
+    out.push(`${n} × ${rows[i].reps}${rows[i].pct < 100 ? ` at ${rows[i].pct}% of top weight` : ''}`);
+    i = j + 1;
+  }
+  return out.join(', then ');
+}
+
+export function Plan({ today }: { today: string }) {
+  const s = useStore();
+  const { programStart, targets } = s.settings;
+  const cur = weekNumber(programStart, today);
+  const [sel, setSel] = useState<number>(cur >= 1 && cur <= 16 ? cur : 1);
+  const w = weekInfo(sel)!;
+  const start = weekStart(programStart, sel);
+  const end = addDays(start, 6);
+
+  return (
+    <div className="stack">
+      <Header kicker={`Cut · ${fmtShort(programStart)} to ${fmtShort(addDays(programStart, 16 * 7 - 1))}`} title="Plan" right={<span className="chip">16 weeks</span>} />
+
+      <div className="grid2" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }} role="group" aria-label="Weeks">
+        {Array.from({ length: 16 }, (_, i) => i + 1).map((n) => {
+          const wi = weekInfo(n)!;
+          const kind = n === cur ? 'now' : wi.kind === 'build' ? '' : wi.kind;
+          return (
+            <button key={n} className={`wk ${kind}`} aria-pressed={sel === n} aria-label={`Week ${n}, ${fmtShort(weekStart(programStart, n))}, ${wi.label}`} onClick={() => setSel(n)}>
+              <span className="sg" style={{ fontSize: 16, color: n === cur ? 'var(--green)' : 'var(--text)' }}>W{n}</span>
+              <span>
+                <span className="small muted" style={{ display: 'block' }}>{fmtShort(weekStart(programStart, n))}</span>
+                <span style={{ fontSize: 11, color: 'var(--body)', lineHeight: 1.25, display: 'block' }}>{wi.label}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="row small body" style={{ gap: 14, flexWrap: 'wrap' }}>
+        <span className="row" style={{ gap: 6 }}><span className="swatch" style={{ background: 'rgba(57,255,20,.25)', border: '1px solid #39FF14' }} />Now</span>
+        <span className="row" style={{ gap: 6 }}><span className="swatch" style={{ background: '#121216', border: '1px solid #3a3a44' }} />Build</span>
+        <span className="row" style={{ gap: 6 }}><span className="swatch" style={{ background: 'rgba(176,38,255,.35)', border: '1px solid #B026FF' }} />Deload</span>
+        <span className="row" style={{ gap: 6 }}><span className="swatch" style={{ background: '#1b1b21', border: '1px solid #f2f2f5' }} />Retest</span>
+      </div>
+
+      <div className="card">
+        <div className="row between">
+          <div>
+            <div className="label">Week {sel} · block {w.block}</div>
+            <div className="sg" style={{ fontSize: 20 }}>{fmtShort(start)} to {fmtShort(end)}</div>
+          </div>
+          <span className="chip">{w.left} left</span>
+        </div>
+        <p className="small body" style={{ margin: '8px 0' }}>{w.blurb}</p>
+        <div className="small muted">
+          Main lifts: {mainSummary(w.main)}
+        </div>
+      </div>
+
+      <div className="card tight">
+        <div className="label" style={{ paddingTop: 4 }}>Days this week</div>
+        {DAYS.map((d, i) => {
+          const date = addDays(start, i);
+          const done = s.sessions.find((x) => x.dayKey === d.key && x.date >= start && x.date <= end && x.finishedAt);
+          const isToday = date === today;
+          return (
+            <div key={d.key} className="listrow" style={{ background: isToday ? '#17171d' : undefined, borderRadius: isToday ? 10 : 0, padding: isToday ? '0 8px' : 0 }}>
+              <span className="sg" style={{ width: 40, fontSize: 13, color: done ? 'var(--muted)' : 'var(--text)' }}>{DOW_SHORT[i].toUpperCase()}</span>
+              <span className="grow" style={{ color: done ? 'var(--muted)' : 'var(--text)', fontSize: 14 }}>{d.title}</span>
+              {done && <span className="green small" aria-label="Completed">Done</span>}
+              {isToday && !done && <span className="green small" style={{ fontWeight: 700, letterSpacing: '.08em' }}>TODAY</span>}
+            </div>
+          );
+        })}
+        <div className="listrow"><span className="sg muted" style={{ width: 40, fontSize: 13 }}>SAT</span><span className="muted small">Rest · check-in</span></div>
+        <div className="listrow"><span className="sg muted" style={{ width: 40, fontSize: 13 }}>SUN</span><span className="muted small">Rest</span></div>
+      </div>
+
+      <div className="grid2">
+        {(['train', 'rest'] as const).map((k) => {
+          const t = targetsFor(addDays(start, k === 'train' ? 0 : 5), targets, programStart);
+          return (
+            <div key={k} className="tile">
+              <div className="label">{k === 'train' ? 'Training days' : 'Rest days'}</div>
+              <div className="v">{kcalOf(t).toLocaleString()}</div>
+              <div className="small muted">{t.p}P · {t.c}C · {t.f}F</div>
+            </div>
+          );
+        })}
+      </div>
+      {w.dietBreak && <p className="small purple">Diet break: carbs are +75 g on every day this week.</p>}
+
+      <p className="small muted">Plan runs Monday to Friday. Weigh in every morning and send the Saturday check-in. {sel === cur ? `Today is ${fmtLong(today)}.` : ''}</p>
+    </div>
+  );
+}

@@ -1,0 +1,714 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Confirm, Header, Icon, NumField, Sheet, toast } from '../components/ui';
+import { foodOn, r0, r1, scale, totals } from '../lib/calc';
+import { addDays, fmtLong, nowTime } from '../lib/dates';
+import * as off from '../lib/off';
+import { isTrainingDay, targetsFor } from '../lib/plan';
+import { actions, useStore } from '../lib/store';
+import { kcalOf, type FoodEntry, type Macro, type SavedFood } from '../lib/types';
+
+const MEALS = [1, 2, 3, 4, 5, 6];
+
+type Draft = Omit<FoodEntry, 'id'>;
+
+export function Food({ today }: { today: string }) {
+  const s = useStore();
+  const [date, setDate] = useState(today);
+  const [sheet, setSheet] = useState<null | { tab: Tab; meal?: number }>(null);
+  const [edit, setEdit] = useState<FoodEntry | null>(null);
+  const [mealMenu, setMealMenu] = useState<number | null>(null);
+
+  useEffect(() => setDate(today), [today]);
+
+  const entries = foodOn(s, date);
+  const tot = totals(entries);
+  const target = targetsFor(date, s.settings.targets, s.settings.programStart);
+  const tKcal = kcalOf(target);
+  const left = tKcal - tot.kcal;
+  const meals = useMemo(() => {
+    const m = new Map<number, FoodEntry[]>();
+    for (const e of entries) m.set(e.meal, [...(m.get(e.meal) ?? []), e]);
+    return [...m.entries()].sort((a, b) => a[0] - b[0]);
+  }, [entries]);
+  const lastMeal = entries.length ? entries[entries.length - 1].meal : 1;
+  const nextMeal = Math.min(6, (meals.length ? Math.max(...meals.map((m) => m[0])) : 0) + 1);
+  const yesterday = foodOn(s, addDays(date, -1));
+  const pctOf = (g: number, goal: number) => `${Math.min(100, (g / goal) * 100)}%`;
+
+  return (
+    <div className="stack">
+      <Header
+        kicker={`${fmtLong(date)} · ${target.dietBreak ? 'diet break' : isTrainingDay(date) ? 'training day' : 'rest day'}`}
+        title="Food"
+        right={<span className="chip green">{tKcal.toLocaleString()} kcal</span>}
+      />
+
+      <div className="row between">
+        <button className="icon-btn" aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}><Icon name="back" size={20} /></button>
+        <div className="small muted">{date === today ? 'Today' : fmtLong(date)}</div>
+        <button className="icon-btn" aria-label="Next day" disabled={date >= today} style={{ opacity: date >= today ? 0.3 : 1 }} onClick={() => setDate(addDays(date, 1))}><Icon name="chev" size={20} /></button>
+      </div>
+
+      <div className="card">
+        <div className="row between" style={{ alignItems: 'baseline' }}>
+          <div>
+            <span className="sg" style={{ fontSize: 32 }}>{tot.kcal.toLocaleString()}</span> <span className="muted small">of {tKcal.toLocaleString()} kcal</span>
+          </div>
+          <div className={`small ${left < 0 ? 'red' : 'muted'}`}>{left >= 0 ? `${left.toLocaleString()} left` : `${(-left).toLocaleString()} over`}</div>
+        </div>
+        <div style={{ display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', background: '#24242C', margin: '10px 0 12px' }} aria-hidden="true">
+          <div style={{ width: pctOf(tot.p * 4, tKcal), background: '#39FF14' }} />
+          <div style={{ width: pctOf(tot.c * 4, tKcal), background: '#B026FF' }} />
+          <div style={{ width: pctOf(tot.f * 9, tKcal), background: '#D9D9E0' }} />
+        </div>
+        <div className="grid3 small muted">
+          <MacroCell name="Protein" cur={tot.p} goal={target.p} dot="#39FF14" />
+          <MacroCell name="Carbs" cur={tot.c} goal={target.c} dot="#B026FF" />
+          <MacroCell name="Fat" cur={tot.f} goal={target.f} dot="#D9D9E0" />
+        </div>
+      </div>
+
+      <div className="grid2" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
+        <button className="btn primary sm" onClick={() => setSheet({ tab: 'manual', meal: lastMeal })}>Grams</button>
+        <button className="btn ghost sm" onClick={() => setSheet({ tab: 'scan', meal: lastMeal })}>Scan</button>
+        <button className="btn ghost sm" onClick={() => setSheet({ tab: 'search', meal: lastMeal })}>Search</button>
+        <button className="btn ghost sm" onClick={() => setSheet({ tab: 'saved', meal: lastMeal })}>Saved</button>
+      </div>
+
+      {!entries.length && yesterday.length > 0 && (
+        <button
+          className="btn purple block"
+          onClick={() => {
+            actions.addFoods(yesterday.map(({ id: _id, ...e }) => ({ ...e, date, src: 'copy' as const })));
+            toast('Copied yesterday');
+          }}
+        >
+          <Icon name="copy" size={18} /> Repeat yesterday ({totals(yesterday).kcal} kcal)
+        </button>
+      )}
+
+      {meals.map(([n, list]) => {
+        const t = totals(list);
+        return (
+          <div key={n} className="card tight">
+            <div className="row between" style={{ minHeight: 40 }}>
+              <div className="sg" style={{ fontSize: 16 }}>
+                Meal {n} <span className="muted small" style={{ fontWeight: 500 }}>· {list[0].t}</span>
+              </div>
+              <div className="row" style={{ gap: 6 }}>
+                <span className="purple small" style={{ fontWeight: 600 }}>{t.kcal} kcal · {r0(t.p)} g protein</span>
+                <button className="icon-btn" style={{ width: 36, height: 36 }} aria-label={`Meal ${n} options`} onClick={() => setMealMenu(n)}>
+                  <Icon name="plus" size={18} />
+                </button>
+              </div>
+            </div>
+            {list.map((e) => (
+              <button key={e.id} className="listrow" style={{ width: '100%', background: 'none', border: 0, borderBottom: '1px solid var(--line)', textAlign: 'left', padding: 0 }} onClick={() => setEdit(e)}>
+                <span className="grow" style={{ padding: '8px 0' }}>
+                  <span style={{ fontWeight: 500, fontSize: 14 }}>{e.name}</span>
+                  <span className="muted small"> · {e.grams ? `${r0(e.grams)} g · ` : ''}{r0(e.p)}P {r0(e.c)}C {r0(e.f)}F</span>
+                </span>
+                <span className="body small">{r0(e.kcal)} kcal</span>
+              </button>
+            ))}
+          </div>
+        );
+      })}
+
+      <button className="card dash row between" style={{ minHeight: 52, color: 'inherit', textAlign: 'left' }} onClick={() => setSheet({ tab: 'manual', meal: nextMeal })}>
+        <span className="sg muted" style={{ fontSize: 16 }}>{entries.length ? `Meal ${nextMeal}` : 'Meal 1'} · new</span>
+        <span className="green small" style={{ fontWeight: 600 }}>+ Add food</span>
+      </button>
+
+      {sheet && <AddFood date={date} meal={sheet.meal ?? 1} tab={sheet.tab} onClose={() => setSheet(null)} />}
+      {edit && <EditEntry entry={edit} onClose={() => setEdit(null)} />}
+      {mealMenu !== null && (
+        <MealMenu
+          meal={mealMenu}
+          entries={meals.find((m) => m[0] === mealMenu)?.[1] ?? []}
+          onClose={() => setMealMenu(null)}
+          onAdd={() => {
+            setSheet({ tab: 'manual', meal: mealMenu });
+            setMealMenu(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function MacroCell({ name, cur, goal, dot }: { name: string; cur: number; goal: number; dot: string }) {
+  const left = goal - cur;
+  return (
+    <div>
+      <div className="row" style={{ gap: 6 }}>
+        <span className="swatch" style={{ background: dot }} /> {name}
+      </div>
+      <div style={{ color: 'var(--text)', fontWeight: 600, fontSize: 14 }}>{r0(cur)} g</div>
+      <div>{left >= 0 ? `${r0(left)} left` : `${r0(-left)} over`}</div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ meal menu
+
+function MealMenu({ meal, entries, onClose, onAdd }: { meal: number; entries: FoodEntry[]; onClose: () => void; onAdd: () => void }) {
+  const [name, setName] = useState(`Meal ${meal}`);
+  return (
+    <Sheet title={`Meal ${meal}`} onClose={onClose}>
+      <button className="btn primary block" onClick={onAdd}>Add food to this meal</button>
+      <label className="field">
+        <span>Save this meal as</span>
+        <input className="input text" value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <button
+        className="btn ghost block"
+        disabled={!name.trim()}
+        onClick={() => {
+          actions.saveMeal({ name: name.trim(), items: entries.map((e) => ({ name: e.name, grams: e.grams, p: e.p, c: e.c, f: e.f, other: e.other })) });
+          toast('Meal saved');
+          onClose();
+        }}
+      >
+        Save as a meal
+      </button>
+    </Sheet>
+  );
+}
+
+// ------------------------------------------------------------------ add food
+
+type Tab = 'manual' | 'search' | 'scan' | 'saved';
+
+function AddFood({ date, meal: initialMeal, tab: initialTab, onClose }: { date: string; meal: number; tab: Tab; onClose: () => void }) {
+  const [tab, setTab] = useState<Tab>(initialTab);
+  const [meal, setMeal] = useState(initialMeal);
+  const [amount, setAmount] = useState<AmountTarget | null>(null);
+
+  const add = (e: Omit<Draft, 'date' | 'meal' | 't'>, keepOpen = false) => {
+    actions.addFood({ ...e, date, meal, t: nowTime() });
+    toast(`Added to meal ${meal}`);
+    if (!keepOpen) onClose();
+  };
+
+  return (
+    <Sheet title="Add food" onClose={onClose}>
+      <div>
+        <div className="label" style={{ marginBottom: 6 }}>Meal</div>
+        <div className="pills" role="group" aria-label="Meal">
+          {MEALS.map((m) => (
+            <button key={m} className="pill" aria-pressed={meal === m} onClick={() => setMeal(m)}>{m}</button>
+          ))}
+        </div>
+      </div>
+      <div className="seg" role="tablist">
+        {(['manual', 'search', 'scan', 'saved'] as Tab[]).map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
+            {t === 'manual' ? 'Grams' : t[0].toUpperCase() + t.slice(1)}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'manual' && <Manual onAdd={add} />}
+      {tab === 'search' && <Search onPick={(p) => setAmount({ kind: 'product', product: p })} />}
+      {tab === 'scan' && <Scan onPick={(p) => setAmount({ kind: 'product', product: p })} />}
+      {tab === 'saved' && <Saved date={date} meal={meal} onAmount={setAmount} onAdd={add} onClose={onClose} />}
+
+      {amount && (
+        <AmountSheet
+          target={amount}
+          onClose={() => setAmount(null)}
+          onAdd={(e) => {
+            setAmount(null);
+            add(e);
+          }}
+        />
+      )}
+    </Sheet>
+  );
+}
+
+// ---- manual entry by gram
+
+function Manual({ onAdd }: { onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>, keepOpen?: boolean) => void }) {
+  const [name, setName] = useState('');
+  const [mode, setMode] = useState<'total' | 'per100'>('total');
+  const [p, setP] = useState<number | undefined>();
+  const [c, setC] = useState<number | undefined>();
+  const [f, setF] = useState<number | undefined>();
+  const [grams, setGrams] = useState<number | undefined>();
+  const [other, setOther] = useState<number | undefined>();
+  const [save, setSave] = useState(false);
+  const firstRef = useRef(0);
+
+  const raw: Macro = { p: p ?? 0, c: c ?? 0, f: f ?? 0 };
+  const eaten: Macro = mode === 'per100' ? scale(raw, grams ?? 0) : { p: r1(raw.p), c: r1(raw.c), f: r1(raw.f) };
+  const kcal = kcalOf(eaten, other ?? 0);
+  const valid = (mode === 'per100' ? (grams ?? 0) > 0 : true) && (eaten.p > 0 || eaten.c > 0 || eaten.f > 0 || (other ?? 0) > 0);
+
+  const reset = () => {
+    setName('');
+    setP(undefined);
+    setC(undefined);
+    setF(undefined);
+    setGrams(undefined);
+    setOther(undefined);
+    firstRef.current++;
+  };
+
+  const build = (): Omit<Draft, 'date' | 'meal' | 't'> => {
+    const label = name.trim() || 'Quick entry';
+    if (save && name.trim()) {
+      actions.saveFood(mode === 'per100' ? { name: label, per100: raw } : { name: label, serving: raw, servingLabel: 'serving' });
+    }
+    return { name: label, grams: mode === 'per100' ? grams : undefined, ...eaten, other, kcal, src: 'manual' };
+  };
+
+  return (
+    <div className="stack" key={firstRef.current}>
+      <label className="field">
+        <span>Food (optional)</span>
+        <input className="input text" placeholder="Chicken breast, cooked" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+      </label>
+
+      <div className="seg" role="group" aria-label="Macro entry mode">
+        <button aria-pressed={mode === 'total'} onClick={() => setMode('total')}>Total macros</button>
+        <button aria-pressed={mode === 'per100'} onClick={() => setMode('per100')}>Per 100 g × weight</button>
+      </div>
+      <p className="small muted" style={{ marginTop: -4 }}>
+        {mode === 'total' ? 'Type the grams of protein, carbs and fat you ate. Calories are worked out for you.' : 'Type the macros from the label (per 100 g), then the weight you ate.'}
+      </p>
+
+      <div className="grid3">
+        <NumField label={mode === 'per100' ? 'Protein /100g' : 'Protein'} unit="g" value={p} onChange={setP} autoFocus />
+        <NumField label={mode === 'per100' ? 'Carbs /100g' : 'Carbs'} unit="g" value={c} onChange={setC} />
+        <NumField label={mode === 'per100' ? 'Fat /100g' : 'Fat'} unit="g" value={f} onChange={setF} />
+      </div>
+      {mode === 'per100' && (
+        <>
+          <NumField label="Weight eaten" unit="g" value={grams} onChange={setGrams} />
+          <div className="pills" aria-label="Quick weights">
+            {[50, 100, 150, 200, 250, 300].map((g) => (
+              <button key={g} className="pill" aria-pressed={grams === g} onClick={() => setGrams(g)}>{g} g</button>
+            ))}
+          </div>
+        </>
+      )}
+
+      <details>
+        <summary className="small purple" style={{ fontWeight: 600 }}>Alcohol or other calories</summary>
+        <div style={{ paddingTop: 8 }}>
+          <NumField label="Extra kcal" unit="kcal" value={other} onChange={setOther} decimals={false} />
+        </div>
+      </details>
+
+      <div className="card tight row between" aria-live="polite">
+        <div>
+          <div className="label">This entry</div>
+          <div className="sg" style={{ fontSize: 24 }}>{kcal} <span className="muted small" style={{ fontWeight: 500 }}>kcal</span></div>
+        </div>
+        <div className="small muted" style={{ textAlign: 'right' }}>
+          {r1(eaten.p)} P · {r1(eaten.c)} C · {r1(eaten.f)} F
+          <div>4 / 4 / 9 kcal per gram</div>
+        </div>
+      </div>
+
+      <label className="row small body" style={{ minHeight: 44 }}>
+        <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} style={{ width: 22, height: 22, accentColor: '#39FF14' }} disabled={!name.trim()} />
+        Save to my foods{!name.trim() ? ' (give it a name first)' : ''}
+      </label>
+
+      <div className="row">
+        <button className="btn ghost grow" disabled={!valid} onClick={() => { onAdd(build(), true); reset(); }}>Add + another</button>
+        <button className="btn primary grow" disabled={!valid} onClick={() => onAdd(build())}>Add</button>
+      </div>
+    </div>
+  );
+}
+
+// ---- amount picker for database / saved foods
+
+type AmountTarget =
+  | { kind: 'product'; product: off.Product }
+  | { kind: 'saved'; food: SavedFood };
+
+function AmountSheet({ target, onAdd, onClose }: { target: AmountTarget; onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>) => void; onClose: () => void }) {
+  const per100 = target.kind === 'product' ? target.product.per100 : target.food.per100;
+  const serving = target.kind === 'saved' ? target.food.serving : undefined;
+  const name = target.kind === 'product' ? target.product.name : target.food.name;
+  const defaultG = target.kind === 'product' ? (target.product.servingG ?? 100) : 100;
+  const [qty, setQty] = useState<number | undefined>(per100 ? defaultG : 1);
+  const unitLabel = per100 ? 'g' : (target.kind === 'saved' ? target.food.servingLabel ?? 'serving' : '');
+  const m: Macro = per100 ? scale(per100, qty ?? 0) : { p: r1((serving?.p ?? 0) * (qty ?? 0)), c: r1((serving?.c ?? 0) * (qty ?? 0)), f: r1((serving?.f ?? 0) * (qty ?? 0)) };
+  const kcal = kcalOf(m);
+  const [save, setSave] = useState(target.kind === 'product');
+
+  return (
+    <Sheet title={name.length > 28 ? name.slice(0, 27) + '…' : name} onClose={onClose}>
+      {target.kind === 'product' && target.product.brand && <p className="small muted">{target.product.brand}</p>}
+      <NumField label={per100 ? 'Weight' : 'Servings'} unit={unitLabel} value={qty} onChange={setQty} autoFocus />
+      {per100 && (
+        <div className="pills">
+          {[50, 100, 150, 200, 250, 300].map((g) => (
+            <button key={g} className="pill" aria-pressed={qty === g} onClick={() => setQty(g)}>{g} g</button>
+          ))}
+          {target.kind === 'product' && target.product.servingG ? (
+            <button className="pill" aria-pressed={qty === target.product.servingG} onClick={() => setQty(target.product.servingG)}>1 serving ({r0(target.product.servingG)} g)</button>
+          ) : null}
+        </div>
+      )}
+      <div className="card tight row between" aria-live="polite">
+        <div className="sg" style={{ fontSize: 24 }}>{kcal} <span className="muted small" style={{ fontWeight: 500 }}>kcal</span></div>
+        <div className="small muted">{m.p} P · {m.c} C · {m.f} F</div>
+      </div>
+      {per100 && <p className="small muted">Per 100 g: {per100.p} P · {per100.c} C · {per100.f} F</p>}
+      {target.kind === 'product' && (
+        <label className="row small body" style={{ minHeight: 44 }}>
+          <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} style={{ width: 22, height: 22, accentColor: '#39FF14' }} />
+          Save to my foods
+        </label>
+      )}
+      <button
+        className="btn primary block"
+        disabled={!qty || qty <= 0}
+        onClick={() => {
+          if (target.kind === 'product' && save) {
+            actions.saveFood({ name: target.product.name, per100: target.product.per100, barcode: target.product.code || undefined });
+          }
+          onAdd({ name, grams: per100 ? qty : undefined, ...m, kcal, src: target.kind === 'product' ? (target.product.code ? 'scan' : 'search') : 'saved' });
+        }}
+      >
+        Add
+      </button>
+    </Sheet>
+  );
+}
+
+// ---- search
+
+function Search({ onPick }: { onPick: (p: off.Product) => void }) {
+  const [q, setQ] = useState('');
+  const [res, setRes] = useState<off.Product[]>([]);
+  const [state, setState] = useState<'idle' | 'busy' | 'err' | 'done'>('idle');
+
+  useEffect(() => {
+    if (q.trim().length < 2) {
+      setRes([]);
+      setState('idle');
+      return;
+    }
+    const ac = new AbortController();
+    setState('busy');
+    const id = setTimeout(() => {
+      off.search(q, ac.signal)
+        .then((r) => {
+          setRes(r);
+          setState('done');
+        })
+        .catch((e) => {
+          if (e?.name !== 'AbortError') setState('err');
+        });
+    }, 450);
+    return () => {
+      clearTimeout(id);
+      ac.abort();
+    };
+  }, [q]);
+
+  return (
+    <div className="stack">
+      <label className="field">
+        <span>Search Open Food Facts</span>
+        <input className="input text" placeholder="Greek yogurt, oats, rice…" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+      </label>
+      {state === 'busy' && <p className="small muted">Searching…</p>}
+      {state === 'err' && <p className="small red">Couldn't reach the food database. Check your connection, or use Grams or Saved instead.</p>}
+      {state === 'done' && !res.length && <p className="small muted">No matches with full macros. Try fewer words, or enter the label values under Grams.</p>}
+      <div>
+        {res.map((p) => (
+          <div key={p.code + p.name} className="listrow">
+            <button className="main" onClick={() => onPick(p)}>
+              <span style={{ fontWeight: 500, fontSize: 14 }}>{p.name}</span>
+              <span className="small muted">{p.brand ? `${p.brand} · ` : ''}per 100 g: {r0(p.per100.p)}P {r0(p.per100.c)}C {r0(p.per100.f)}F</span>
+            </button>
+          </div>
+        ))}
+      </div>
+      {state === 'idle' && <p className="small muted">Coverage is patchy for restaurant and some regional items. When something is missing, Grams is faster.</p>}
+    </div>
+  );
+}
+
+// ---- scan
+
+type Detector = { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
+declare global {
+  interface Window {
+    BarcodeDetector?: new (o?: { formats: string[] }) => Detector;
+  }
+}
+
+function Scan({ onPick }: { onPick: (p: off.Product) => void }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const [code, setCode] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState(false);
+  const supported = typeof window !== 'undefined' && 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia;
+
+  const lookup = async (c: string) => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const p = await off.byBarcode(c);
+      if (!p) setMsg(`No product found for ${c}. Enter the label values under Grams.`);
+      else if (!p.complete) setMsg(`${p.name} has no macro data in the database. Enter the label values under Grams.`);
+      else onPick(p);
+    } catch {
+      setMsg("Couldn't reach the food database. Check your connection.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stop = () => {
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+    setLive(false);
+  };
+  useEffect(() => stop, []);
+
+  const start = async () => {
+    try {
+      const det = new window.BarcodeDetector!({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+      stream.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      setLive(true);
+      await new Promise((r) => setTimeout(r, 50));
+      const v = video.current!;
+      v.srcObject = stream.current;
+      await v.play();
+      const loop = async () => {
+        if (!stream.current) return;
+        try {
+          const found = await det.detect(v);
+          if (found[0]) {
+            stop();
+            lookup(found[0].rawValue);
+            return;
+          }
+        } catch {
+          /* keep trying */
+        }
+        setTimeout(loop, 250);
+      };
+      loop();
+    } catch {
+      stop();
+      setMsg('Camera blocked. Allow camera access for this site, or type the number under the barcode.');
+    }
+  };
+
+  return (
+    <div className="stack">
+      {supported ? (
+        live ? (
+          <>
+            <video ref={video} playsInline muted style={{ width: '100%', borderRadius: 14, background: '#000', aspectRatio: '4/3', objectFit: 'cover' }} />
+            <button className="btn ghost block" onClick={stop}>Stop camera</button>
+          </>
+        ) : (
+          <button className="btn primary block" onClick={start}><Icon name="scan" size={20} /> Scan a barcode</button>
+        )
+      ) : (
+        <p className="small muted">This browser can't scan with the camera. Type the number printed under the barcode instead.</p>
+      )}
+      <label className="field">
+        <span>Or type the barcode number</span>
+        <input className="input" inputMode="numeric" placeholder="4901234567894" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
+      </label>
+      <button className="btn ghost block" disabled={code.length < 6 || busy} onClick={() => lookup(code)}>{busy ? 'Looking up…' : 'Look up'}</button>
+      {msg && <p className="small red" role="alert">{msg}</p>}
+    </div>
+  );
+}
+
+// ---- saved / recent / meals
+
+function Saved({
+  date,
+  meal,
+  onAmount,
+  onAdd,
+  onClose,
+}: {
+  date: string;
+  meal: number;
+  onAmount: (t: AmountTarget) => void;
+  onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>) => void;
+  onClose: () => void;
+}) {
+  const s = useStore();
+  const [confirm, setConfirm] = useState<null | { kind: 'food' | 'meal'; id: string; name: string }>(null);
+  const recent = useMemo(() => {
+    const seen = new Set<string>();
+    const out: FoodEntry[] = [];
+    for (const e of s.food.slice().reverse()) {
+      const k = e.name.toLowerCase();
+      if (seen.has(k) || e.name === 'Quick entry') continue;
+      seen.add(k);
+      out.push(e);
+      if (out.length >= 12) break;
+    }
+    return out;
+  }, [s.food]);
+
+  return (
+    <div className="stack">
+      {s.savedMeals.length > 0 && (
+        <div>
+          <div className="label">My meals</div>
+          {s.savedMeals.map((m) => {
+            const t = m.items.reduce((a, i) => ({ p: a.p + i.p, c: a.c + i.c, f: a.f + i.f, k: a.k + kcalOf(i, i.other ?? 0) }), { p: 0, c: 0, f: 0, k: 0 });
+            return (
+              <div key={m.id} className="listrow">
+                <button
+                  className="main"
+                  onClick={() => {
+                    actions.addFoods(m.items.map((i) => ({ date, meal, t: nowTime(), name: i.name, grams: i.grams, p: i.p, c: i.c, f: i.f, other: i.other, kcal: kcalOf(i, i.other ?? 0), src: 'saved' as const })));
+                    toast(`Added ${m.name}`);
+                    onClose();
+                  }}
+                >
+                  <span style={{ fontWeight: 500, fontSize: 14 }}>{m.name}</span>
+                  <span className="small muted">{m.items.length} items · {r0(t.k)} kcal · {r0(t.p)}P</span>
+                </button>
+                <button className="icon-btn" aria-label={`Delete ${m.name}`} onClick={() => setConfirm({ kind: 'meal', id: m.id, name: m.name })}><Icon name="trash" size={18} /></button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {s.savedFoods.length > 0 && (
+        <div>
+          <div className="label">My foods</div>
+          {s.savedFoods.map((f) => (
+            <div key={f.id} className="listrow">
+              <button className="main" onClick={() => onAmount({ kind: 'saved', food: f })}>
+                <span style={{ fontWeight: 500, fontSize: 14 }}>{f.name}</span>
+                <span className="small muted">
+                  {f.per100 ? `per 100 g: ${r0(f.per100.p)}P ${r0(f.per100.c)}C ${r0(f.per100.f)}F` : `per ${f.servingLabel ?? 'serving'}: ${r0(f.serving!.p)}P ${r0(f.serving!.c)}C ${r0(f.serving!.f)}F`}
+                </span>
+              </button>
+              <button className="icon-btn" aria-label={`Delete ${f.name}`} onClick={() => setConfirm({ kind: 'food', id: f.id, name: f.name })}><Icon name="trash" size={18} /></button>
+            </div>
+          ))}
+        </div>
+      )}
+      {recent.length > 0 && (
+        <div>
+          <div className="label">Recent</div>
+          {recent.map((e) => (
+            <div key={e.id} className="listrow">
+              <button className="main" onClick={() => onAdd({ name: e.name, grams: e.grams, p: e.p, c: e.c, f: e.f, other: e.other, kcal: e.kcal, src: 'saved' })}>
+                <span style={{ fontWeight: 500, fontSize: 14 }}>{e.name}</span>
+                <span className="small muted">{e.grams ? `${r0(e.grams)} g · ` : ''}{r0(e.kcal)} kcal · {r0(e.p)}P {r0(e.c)}C {r0(e.f)}F</span>
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {!s.savedMeals.length && !s.savedFoods.length && !recent.length && (
+        <p className="small muted">Nothing here yet. Foods you save, meals you save and your recent entries show up here for one-tap re-adding.</p>
+      )}
+      {confirm && (
+        <Confirm
+          title={`Delete ${confirm.name}?`}
+          body="This removes it from your saved list. Entries already logged stay."
+          action="Delete"
+          onNo={() => setConfirm(null)}
+          onYes={() => {
+            if (confirm.kind === 'food') actions.deleteSavedFood(confirm.id);
+            else actions.deleteSavedMeal(confirm.id);
+            setConfirm(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ edit entry
+
+function EditEntry({ entry, onClose }: { entry: FoodEntry; onClose: () => void }) {
+  const [name, setName] = useState(entry.name);
+  const [grams, setGrams] = useState<number | undefined>(entry.grams);
+  const [p, setP] = useState<number | undefined>(entry.p);
+  const [c, setC] = useState<number | undefined>(entry.c);
+  const [f, setF] = useState<number | undefined>(entry.f);
+  const [other, setOther] = useState<number | undefined>(entry.other);
+  const [meal, setMeal] = useState(entry.meal);
+  const [del, setDel] = useState(false);
+
+  // Changing the weight rescales the macros in proportion.
+  const changeGrams = (g: number | undefined) => {
+    if (entry.grams && g && grams) {
+      const k = g / grams;
+      setP(r1((p ?? 0) * k));
+      setC(r1((c ?? 0) * k));
+      setF(r1((f ?? 0) * k));
+    }
+    setGrams(g);
+  };
+  const m: Macro = { p: p ?? 0, c: c ?? 0, f: f ?? 0 };
+  const kcal = kcalOf(m, other ?? 0);
+
+  return (
+    <Sheet title="Edit entry" onClose={onClose}>
+      <label className="field">
+        <span>Name</span>
+        <input className="input text" value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      {entry.grams !== undefined && <NumField label="Weight" unit="g" value={grams} onChange={changeGrams} />}
+      <div className="grid3">
+        <NumField label="Protein" unit="g" value={p} onChange={setP} />
+        <NumField label="Carbs" unit="g" value={c} onChange={setC} />
+        <NumField label="Fat" unit="g" value={f} onChange={setF} />
+      </div>
+      <NumField label="Extra kcal" unit="kcal" value={other} onChange={setOther} decimals={false} />
+      <div className="pills" role="group" aria-label="Meal">
+        {MEALS.map((n) => (
+          <button key={n} className="pill" aria-pressed={meal === n} onClick={() => setMeal(n)}>Meal {n}</button>
+        ))}
+      </div>
+      <div className="card tight row between">
+        <span className="label">Total</span>
+        <span className="sg" style={{ fontSize: 22 }}>{kcal} kcal</span>
+      </div>
+      <div className="row">
+        <button className="btn danger grow" onClick={() => setDel(true)}>Delete</button>
+        <button
+          className="btn primary grow"
+          onClick={() => {
+            actions.updateFood(entry.id, { name: name.trim() || entry.name, grams, p: m.p, c: m.c, f: m.f, other, kcal, meal });
+            onClose();
+          }}
+        >
+          Save
+        </button>
+      </div>
+      {del && (
+        <Confirm
+          title="Delete this entry?"
+          body={`${entry.name} (${r0(entry.kcal)} kcal) will be removed from this day.`}
+          action="Delete"
+          onNo={() => setDel(false)}
+          onYes={() => {
+            actions.deleteFood(entry.id);
+            onClose();
+          }}
+        />
+      )}
+    </Sheet>
+  );
+}
