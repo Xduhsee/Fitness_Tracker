@@ -160,8 +160,7 @@ export function Today({ today, go, open }: { today: string; go: (t: Tab) => void
         </div>
       )}
 
-      <div className="grid3">
-        <Tile label="Steps" value={dd?.steps ? dd.steps.toLocaleString() : '–'} sub="of 10,000" onClick={() => setDaily(true)} />
+      <div className="grid2">
         <Tile label="Walk" value={dd?.walk ? 'Done' : day && dow(today) !== 4 ? '25 min' : '–'} sub={day && dow(today) !== 4 ? 'after lifting' : 'not today'} onClick={() => setDaily(true)} />
         <Tile label="Water" value={`${r1((dd?.water ?? 0) / 128)} gal`} sub="of 1 gal" onClick={() => setDaily(true)} />
       </div>
@@ -181,10 +180,7 @@ function DailySheet({ date, onClose }: { date: string; onClose: () => void }) {
   const set = actions.setDaily.bind(null, date);
   return (
     <Sheet title="Today's basics" onClose={onClose}>
-      <div className="grid2">
-        <NumField label="Steps" value={d?.steps} onChange={(n) => set({ steps: n })} decimals={false} />
-        <NumField label="Sleep last night" unit="h" value={d?.sleep} onChange={(n) => set({ sleep: n })} />
-      </div>
+      <NumField label="Sleep last night" unit="h" value={d?.sleep} onChange={(n) => set({ sleep: n })} />
       <div>
         <div className="row between">
           <span className="label">Water</span>

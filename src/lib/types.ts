@@ -62,7 +62,7 @@ export type Meas = { date: string; waist?: number; chest?: number; arm?: number 
 export type Daily = {
   date: string;
   water?: number; // fl oz
-  steps?: number;
+  steps?: number; // no longer shown; kept so old backups still load
   sleep?: number; // hours
   walk?: boolean;
   pain?: string;
