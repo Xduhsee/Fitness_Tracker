@@ -396,6 +396,8 @@ function Search({ onPick }: { onPick: (p: off.Product) => void }) {
   const [q, setQ] = useState('');
   const [res, setRes] = useState<off.Product[]>([]);
   const [state, setState] = useState<'idle' | 'busy' | 'err' | 'done'>('idle');
+  const [errMsg, setErrMsg] = useState('');
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     if (q.trim().length < 2) {
@@ -412,14 +414,16 @@ function Search({ onPick }: { onPick: (p: off.Product) => void }) {
           setState('done');
         })
         .catch((e) => {
-          if (e?.name !== 'AbortError') setState('err');
+          if (ac.signal.aborted) return;
+          setErrMsg(off.explain(e));
+          setState('err');
         });
     }, 450);
     return () => {
       clearTimeout(id);
       ac.abort();
     };
-  }, [q]);
+  }, [q, retry]);
 
   return (
     <div className="stack">
@@ -428,7 +432,12 @@ function Search({ onPick }: { onPick: (p: off.Product) => void }) {
         <input className="input text" placeholder="Greek yogurt, oats, rice…" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
       </label>
       {state === 'busy' && <p className="small muted">Searching…</p>}
-      {state === 'err' && <p className="small red">Couldn't reach the food database. Check your connection, or use Grams or Saved instead.</p>}
+      {state === 'err' && (
+        <div className="stack" role="alert">
+          <p className="small red">{errMsg}</p>
+          <button className="btn ghost block" onClick={() => setRetry((n) => n + 1)}>Try again</button>
+        </div>
+      )}
       {state === 'done' && !res.length && <p className="small muted">No matches with full macros. Try fewer words, or enter the label values under Grams.</p>}
       <div>
         {res.map((p) => (
@@ -461,6 +470,7 @@ function Scan({ onPick }: { onPick: (p: off.Product) => void }) {
   const supported = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
 
   const lookup = async (c: string) => {
+    setCode(c); // keep the number visible so a failed lookup can be retried
     setBusy(true);
     setMsg('');
     try {
@@ -468,8 +478,8 @@ function Scan({ onPick }: { onPick: (p: off.Product) => void }) {
       if (!p) setMsg(`No product found for ${c}. Enter the label values under Grams.`);
       else if (!p.complete) setMsg(`${p.name} has no macro data in the database. Enter the label values under Grams.`);
       else onPick(p);
-    } catch {
-      setMsg("Couldn't reach the food database. Check your connection.");
+    } catch (e) {
+      setMsg(off.explain(e));
     } finally {
       setBusy(false);
     }

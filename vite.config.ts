@@ -57,7 +57,7 @@ export default defineConfig({
         navigateFallback: 'index.html',
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/world\.openfoodfacts\.org\/.*/i,
+            urlPattern: /^https:\/\/(world|us|search)\.openfoodfacts\.org\/.*/i,
             handler: 'NetworkFirst',
             options: { cacheName: 'off-api', networkTimeoutSeconds: 6, expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 30 } },
           },
