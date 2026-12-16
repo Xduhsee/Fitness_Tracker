@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Confirm, Header, Icon, NumField, Sheet, toast, SheetActions } from '../components/ui';
 import { foodOn, r0, r1, scale, totals } from '../lib/calc';
-import { addDays, fmtLong, nowTime } from '../lib/dates';
+import { addDays, fmtLong, fmtShort, nowTime, ymd } from '../lib/dates';
 import * as off from '../lib/off';
 import { isTrainingOn, targetsOn } from '../lib/schedule';
-import { actions, useStore } from '../lib/store';
+import { actions, getState, useStore } from '../lib/store';
 import { kcalOf, type FoodEntry, type Macro, type SavedFood } from '../lib/types';
 
 const MEALS = [1, 2, 3, 4, 5, 6];
@@ -17,6 +17,7 @@ export function Food({ today }: { today: string }) {
   const [sheet, setSheet] = useState<null | { tab: Tab; meal?: number }>(null);
   const [edit, setEdit] = useState<FoodEntry | null>(null);
   const [mealMenu, setMealMenu] = useState<number | null>(null);
+  const [copyOpen, setCopyOpen] = useState(false);
 
   useEffect(() => setDate(today), [today]);
 
@@ -75,6 +76,10 @@ export function Food({ today }: { today: string }) {
         <button className="btn ghost sm" onClick={() => setSheet({ tab: 'saved', meal: lastMeal })}>Saved</button>
       </div>
 
+      <button className="btn ghost block" onClick={() => setCopyOpen(true)}>
+        <Icon name="copy" size={18} /> Copy meals from another day
+      </button>
+
       {!entries.length && yesterday.length > 0 && (
         <button
           className="btn purple block"
@@ -120,6 +125,7 @@ export function Food({ today }: { today: string }) {
         <span className="green small" style={{ fontWeight: 600 }}>+ Add food</span>
       </button>
 
+      {copyOpen && <CopyDay target={date} onClose={() => setCopyOpen(false)} />}
       {sheet && <AddFood date={date} meal={sheet.meal ?? 1} tab={sheet.tab} onClose={() => setSheet(null)} />}
       {edit && <EditEntry entry={edit} onClose={() => setEdit(null)} />}
       {mealMenu !== null && (
@@ -147,6 +153,120 @@ function MacroCell({ name, cur, goal, dot }: { name: string; cur: number; goal: 
       <div style={{ color: 'var(--text)', fontWeight: 600, fontSize: 14 }}>{r0(cur)} g</div>
       <div>{left >= 0 ? `${r0(left)} left` : `${r0(-left)} over`}</div>
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ copy meals from another day
+
+/** Pick a past day and copy single meals (or the whole day) onto the day being viewed. */
+function CopyDay({ target, onClose }: { target: string; onClose: () => void }) {
+  const s = useStore();
+  const [src, setSrc] = useState(() => addDays(target, -1));
+  // meal number on the source day -> the entries it created here, so each copy can be undone
+  const [copied, setCopied] = useState<Record<string, { ids: string[]; meal: number }>>({});
+  const [all, setAll] = useState<string[] | null>(null);
+
+  const have = foodOn(s, src);
+  const meals = useMemo(() => {
+    const m = new Map<number, FoodEntry[]>();
+    for (const e of have) m.set(e.meal, [...(m.get(e.meal) ?? []), e]);
+    return [...m.entries()].sort((a, b) => a[0] - b[0]);
+  }, [have]);
+  const recent = useMemo(() => {
+    const days = new Map<string, number>();
+    for (const e of s.food) if (e.date < target) days.set(e.date, (days.get(e.date) ?? 0) + e.kcal);
+    return [...days.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 7);
+  }, [s.food, target]);
+  const nCopied = Object.keys(copied).length + (all ? 1 : 0);
+
+  // Copies land in new meal slots after whatever is already logged, so nothing merges by accident.
+  const lastMealHere = () => foodOn(getState(), target).reduce((m, e) => Math.max(m, e.meal), 0);
+  const clone = (list: FoodEntry[], meal: number): Omit<FoodEntry, 'id'>[] =>
+    list.map(({ id: _id, ...e }) => ({ ...e, date: target, meal, t: nowTime(), src: 'copy' as const }));
+
+  const copyMeal = (n: number, list: FoodEntry[]) => {
+    const meal = Math.min(6, lastMealHere() + 1);
+    const ids = actions.addFoods(clone(list, meal));
+    setCopied((c) => ({ ...c, [n]: { ids, meal } }));
+    toast(`Copied to Meal ${meal}`);
+  };
+  const copyAll = () => {
+    const base = lastMealHere();
+    const ids: string[] = [];
+    meals.forEach(([, list], i) => ids.push(...actions.addFoods(clone(list, Math.min(6, base + i + 1)))));
+    setAll(ids);
+    toast(`Copied ${meals.length} meal${meals.length === 1 ? '' : 's'}`);
+  };
+  const undoMeal = (n: number) => {
+    copied[n]?.ids.forEach((id) => actions.deleteFood(id));
+    setCopied((c) => {
+      const { [n]: _gone, ...rest } = c;
+      return rest;
+    });
+  };
+  const undoAll = () => {
+    all?.forEach((id) => actions.deleteFood(id));
+    setAll(null);
+  };
+  const label = target === ymd() ? 'today' : fmtShort(target);
+
+  return (
+    <Sheet title="Copy meals" onClose={onClose} action={nCopied ? <button className="btn primary sm" onClick={onClose}>Done · {nCopied}</button> : undefined}>
+      <p className="small muted">Pick a day, then copy a meal to {label}. Each copy becomes a new meal, and you can undo it.</p>
+
+      {recent.length > 0 && (
+        <div role="group" aria-label="Recent days" style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
+          {recent.map(([d, kcal]) => (
+            <button key={d} className={`chip ${d === src ? 'green' : ''}`} aria-pressed={d === src} style={{ minHeight: 44, flex: '0 0 auto' }} onClick={() => { setSrc(d); setAll(null); setCopied({}); }}>
+              {fmtShort(d)} · {Math.round(kcal).toLocaleString()}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="row between">
+        <button className="icon-btn" aria-label="Day before" onClick={() => { setSrc(addDays(src, -1)); setAll(null); setCopied({}); }}><Icon name="back" size={20} /></button>
+        <div className="sg" style={{ fontSize: 16 }}>{fmtLong(src)}</div>
+        <button className="icon-btn" aria-label="Day after" disabled={src >= addDays(target, -1)} style={{ opacity: src >= addDays(target, -1) ? 0.3 : 1 }} onClick={() => { setSrc(addDays(src, 1)); setAll(null); setCopied({}); }}><Icon name="chev" size={20} /></button>
+      </div>
+
+      {meals.length === 0 && <p className="body muted" role="status">Nothing was logged on this day.</p>}
+
+      {meals.map(([n, list]) => {
+        const t = totals(list);
+        const done = copied[n];
+        return (
+          <div key={n} className="card tight stack" style={{ gap: 6 }}>
+            <div className="row between">
+              <div className="sg" style={{ fontSize: 16 }}>Meal {n} <span className="muted small" style={{ fontWeight: 500 }}>· {list[0].t}</span></div>
+              <span className="purple small" style={{ fontWeight: 600 }}>{t.kcal} kcal · {r0(t.p)} g protein</span>
+            </div>
+            <div className="small muted">{list.map((e) => e.name).join(', ')}</div>
+            {done ? (
+              <div className="row" style={{ gap: 8 }}>
+                <span className="green small grow" style={{ fontWeight: 600 }}>Added to Meal {done.meal}</span>
+                <button className="btn ghost sm" onClick={() => undoMeal(n)}>Undo</button>
+              </div>
+            ) : (
+              <button className="btn primary block" aria-label={`Copy Meal ${n} to ${label}`} onClick={() => copyMeal(n, list)}>
+                <Icon name="copy" size={18} /> Copy to {label}
+              </button>
+            )}
+          </div>
+        );
+      })}
+
+      {meals.length > 1 && (
+        all ? (
+          <div className="row" style={{ gap: 8 }}>
+            <span className="green small grow" style={{ fontWeight: 600 }}>Whole day copied</span>
+            <button className="btn ghost sm" onClick={undoAll}>Undo</button>
+          </div>
+        ) : (
+          <button className="btn purple block" onClick={copyAll}>Copy the whole day ({totals(have).kcal} kcal)</button>
+        )
+      )}
+    </Sheet>
   );
 }
 
