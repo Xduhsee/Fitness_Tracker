@@ -67,7 +67,7 @@ export function Toast() {
 
 // ---------------------------------------------------------------- sheet
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, onClose, action, children }: { title: string; onClose: () => void; action?: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLDivElement>(null);
   // Parents pass a new onClose on every render. Keep the latest in a ref so the effect below
@@ -119,6 +119,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
         <div className="sheet-grab" />
         <div className="sheet-head">
           <h2 className="sg" style={{ fontSize: 20 }}>{title}</h2>
+          {action}
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <Icon name="x" size={20} />
           </button>

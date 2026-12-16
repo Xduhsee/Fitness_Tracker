@@ -143,11 +143,15 @@ export const actions = {
     });
   },
 
-  addFood(e: Omit<FoodEntry, 'id'>) {
-    update((s) => ({ ...s, food: [...s.food, { ...e, id: uid() }] }));
+  addFood(e: Omit<FoodEntry, 'id'>): string {
+    const id = uid();
+    update((s) => ({ ...s, food: [...s.food, { ...e, id }] }));
+    return id;
   },
-  addFoods(list: Omit<FoodEntry, 'id'>[]) {
-    update((s) => ({ ...s, food: [...s.food, ...list.map((e) => ({ ...e, id: uid() }))] }));
+  addFoods(list: Omit<FoodEntry, 'id'>[]): string[] {
+    const ids = list.map(() => uid());
+    update((s) => ({ ...s, food: [...s.food, ...list.map((e, i) => ({ ...e, id: ids[i] }))] }));
+    return ids;
   },
   updateFood(id: string, patch: Partial<FoodEntry>) {
     update((s) => ({ ...s, food: s.food.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));

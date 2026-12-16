@@ -186,15 +186,31 @@ function AddFood({ date, meal: initialMeal, tab: initialTab, onClose }: { date: 
   const [tab, setTab] = useState<Tab>(initialTab);
   const [meal, setMeal] = useState(initialMeal);
   const [amount, setAmount] = useState<AmountTarget | null>(null);
+  // Everything added during this visit. The sheet stays open so several foods can go into a meal in one go.
+  const [added, setAdded] = useState<{ id: string; name: string; kcal: number; meal: number }[]>([]);
+  const addedKcal = added.reduce((a, x) => a + x.kcal, 0);
 
-  const add = (e: Omit<Draft, 'date' | 'meal' | 't'>, keepOpen = false) => {
-    actions.addFood({ ...e, date, meal, t: nowTime() });
-    toast(`Added to meal ${meal}`);
-    if (!keepOpen) onClose();
+  const add = (e: Omit<Draft, 'date' | 'meal' | 't'>) => {
+    const id = actions.addFood({ ...e, date, meal, t: nowTime() });
+    setAdded((a) => [...a, { id, name: e.name, kcal: e.kcal, meal }]);
+    toast(`Added ${e.name} to meal ${meal}`);
+  };
+  const addMany = (list: Omit<Draft, 'date' | 'meal' | 't'>[], label: string) => {
+    const ids = actions.addFoods(list.map((e) => ({ ...e, date, meal, t: nowTime() })));
+    setAdded((a) => [...a, ...ids.map((id, i) => ({ id, name: list[i].name, kcal: list[i].kcal, meal }))]);
+    toast(`Added ${label} to meal ${meal}`);
+  };
+  const undo = (id: string) => {
+    actions.deleteFood(id);
+    setAdded((a) => a.filter((x) => x.id !== id));
   };
 
   return (
-    <Sheet title="Add food" onClose={onClose}>
+    <Sheet
+      title="Add food"
+      onClose={onClose}
+      action={added.length > 0 ? <button className="btn primary" style={{ minHeight: 44, padding: '0 16px' }} onClick={onClose}>Done · {added.length}</button> : undefined}
+    >
       <div>
         <div className="label" style={{ marginBottom: 6 }}>Meal</div>
         <div className="pills" role="group" aria-label="Meal">
@@ -203,6 +219,23 @@ function AddFood({ date, meal: initialMeal, tab: initialTab, onClose }: { date: 
           ))}
         </div>
       </div>
+      {added.length > 0 && (
+        <div className="card tight" aria-label="Added this visit">
+          <div className="row between" style={{ paddingTop: 4 }}>
+            <span className="label">Added this visit</span>
+            <span className="small muted">{added.length} {added.length === 1 ? 'item' : 'items'} · {r0(addedKcal)} kcal</span>
+          </div>
+          <div style={{ maxHeight: 148, overflowY: 'auto' }}>
+            {added.map((a) => (
+              <div key={a.id} className="listrow" style={{ minHeight: 44 }}>
+                <span className="grow" style={{ fontSize: 14, fontWeight: 500 }}>{a.name}</span>
+                <span className="small muted">M{a.meal} · {r0(a.kcal)}</span>
+                <button className="icon-btn" aria-label={`Undo ${a.name}`} onClick={() => undo(a.id)}><Icon name="x" size={16} /></button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="seg" role="tablist">
         {(['manual', 'search', 'scan', 'saved'] as Tab[]).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
@@ -214,7 +247,7 @@ function AddFood({ date, meal: initialMeal, tab: initialTab, onClose }: { date: 
       {tab === 'manual' && <Manual onAdd={add} />}
       {tab === 'search' && <Search onPick={(p) => setAmount({ kind: 'product', product: p })} />}
       {tab === 'scan' && <Scan onPick={(p) => setAmount({ kind: 'product', product: p })} />}
-      {tab === 'saved' && <Saved date={date} meal={meal} onAmount={setAmount} onAdd={add} onClose={onClose} />}
+      {tab === 'saved' && <Saved onAmount={setAmount} onAdd={add} onAddMany={addMany} />}
 
       {amount && (
         <AmountSheet
@@ -232,7 +265,7 @@ function AddFood({ date, meal: initialMeal, tab: initialTab, onClose }: { date: 
 
 // ---- manual entry by gram
 
-function Manual({ onAdd }: { onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>, keepOpen?: boolean) => void }) {
+function Manual({ onAdd }: { onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>) => void }) {
   const [name, setName] = useState('');
   const [mode, setMode] = useState<'total' | 'per100'>('total');
   const [p, setP] = useState<number | undefined>();
@@ -322,8 +355,7 @@ function Manual({ onAdd }: { onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>, keep
 
       <SheetActions>
         <div className="row">
-          <button className="btn ghost grow" disabled={!valid} onClick={() => { onAdd(build(), true); reset(); }}>Add + another</button>
-          <button className="btn primary grow" disabled={!valid} onClick={() => onAdd(build())}>Add</button>
+          <button className="btn primary grow" disabled={!valid} onClick={() => { onAdd(build()); reset(); }}>Add to meal</button>
         </div>
       </SheetActions>
     </div>
@@ -398,15 +430,17 @@ function Search({ onPick }: { onPick: (p: off.Product) => void }) {
   const [state, setState] = useState<'idle' | 'busy' | 'err' | 'done'>('idle');
   const [errMsg, setErrMsg] = useState('');
   const [retry, setRetry] = useState(0);
+  const [now, setNow] = useState(900); // debounce in ms; Enter sets it to 0
 
   useEffect(() => {
-    if (q.trim().length < 2) {
+    if (q.trim().length < 3) {
       setRes([]);
       setState('idle');
       return;
     }
     const ac = new AbortController();
     setState('busy');
+    // Wait for a real pause in typing, and let Enter search immediately. The database limits searches per minute.
     const id = setTimeout(() => {
       off.search(q, ac.signal)
         .then((r) => {
@@ -418,7 +452,7 @@ function Search({ onPick }: { onPick: (p: off.Product) => void }) {
           setErrMsg(off.explain(e));
           setState('err');
         });
-    }, 450);
+    }, now);
     return () => {
       clearTimeout(id);
       ac.abort();
@@ -429,7 +463,7 @@ function Search({ onPick }: { onPick: (p: off.Product) => void }) {
     <div className="stack">
       <label className="field">
         <span>Search Open Food Facts</span>
-        <input className="input text" placeholder="Greek yogurt, oats, rice…" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+        <input className="input text" placeholder="Greek yogurt, oats, rice…" value={q} onChange={(e) => { setNow(900); setQ(e.target.value); }} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setNow(0); setRetry((n) => n + 1); (e.target as HTMLInputElement).blur(); } }} enterKeyHint="search" autoComplete="off" />
       </label>
       {state === 'busy' && <p className="small muted">Searching…</p>}
       {state === 'err' && (
@@ -438,6 +472,7 @@ function Search({ onPick }: { onPick: (p: off.Product) => void }) {
           <button className="btn ghost block" onClick={() => setRetry((n) => n + 1)}>Try again</button>
         </div>
       )}
+      {state === 'idle' && q.trim().length > 0 && q.trim().length < 3 && <p className="small muted">Keep typing. Searches start after 3 letters, or press Search on the keyboard.</p>}
       {state === 'done' && !res.length && <p className="small muted">No matches with full macros. Try fewer words, or enter the label values under Grams.</p>}
       <div>
         {res.map((p) => (
@@ -571,17 +606,13 @@ function Scan({ onPick }: { onPick: (p: off.Product) => void }) {
 // ---- saved / recent / meals
 
 function Saved({
-  date,
-  meal,
   onAmount,
   onAdd,
-  onClose,
+  onAddMany,
 }: {
-  date: string;
-  meal: number;
   onAmount: (t: AmountTarget) => void;
   onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>) => void;
-  onClose: () => void;
+  onAddMany: (list: Omit<Draft, 'date' | 'meal' | 't'>[], label: string) => void;
 }) {
   const s = useStore();
   const [confirm, setConfirm] = useState<null | { kind: 'food' | 'meal'; id: string; name: string }>(null);
@@ -609,11 +640,7 @@ function Saved({
               <div key={m.id} className="listrow">
                 <button
                   className="main"
-                  onClick={() => {
-                    actions.addFoods(m.items.map((i) => ({ date, meal, t: nowTime(), name: i.name, grams: i.grams, p: i.p, c: i.c, f: i.f, other: i.other, kcal: kcalOf(i, i.other ?? 0), src: 'saved' as const })));
-                    toast(`Added ${m.name}`);
-                    onClose();
-                  }}
+                  onClick={() => onAddMany(m.items.map((i) => ({ name: i.name, grams: i.grams, p: i.p, c: i.c, f: i.f, other: i.other, kcal: kcalOf(i, i.other ?? 0), src: 'saved' as const })), m.name)}
                 >
                   <span style={{ fontWeight: 500, fontSize: 14 }}>{m.name}</span>
                   <span className="small muted">{m.items.length} items · {r0(t.k)} kcal · {r0(t.p)}P</span>

@@ -46,10 +46,49 @@ function toProduct(raw: Raw): Product | undefined {
 
 // ---- network: timeouts, a second server, and honest error reasons
 
-export type OffFailure = 'offline' | 'busy' | 'slow' | 'blocked';
+export type OffFailure = 'offline' | 'busy' | 'slow' | 'blocked' | 'limit';
 export class OffError extends Error {
-  constructor(public kind: OffFailure, public status?: number) {
+  constructor(public kind: OffFailure, public status?: number, public retryIn?: number) {
     super(kind);
+  }
+}
+
+// Open Food Facts asks apps to stay under roughly 10 searches a minute (and 100 product lookups).
+// Going over gets the whole phone refused for a while, which looked like "lookup randomly stops working".
+const SEARCHES_PER_MIN = 8;
+const searchTimes: number[] = [];
+let cooldownUntil = 0;
+
+function cooldownLeft() {
+  return Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+}
+function takeSearchSlot() {
+  const now = Date.now();
+  while (searchTimes.length && now - searchTimes[0] > 60000) searchTimes.shift();
+  if (searchTimes.length >= SEARCHES_PER_MIN) throw new OffError('limit', undefined, Math.max(1, Math.ceil((60000 - (now - searchTimes[0])) / 1000)));
+  searchTimes.push(now);
+}
+
+// ---- small on-phone cache: repeat searches and scans cost nothing and work offline
+const KS = 'ft.off.s';
+const KB = 'ft.off.b';
+function readCache<T>(key: string): Record<string, T> {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, T>;
+  } catch {
+    return {};
+  }
+}
+function writeCache<T>(key: string, k: string, v: T, max: number) {
+  try {
+    const c = readCache<T>(key);
+    delete c[k];
+    c[k] = v; // insertion order doubles as recency
+    const keys = Object.keys(c);
+    for (const old of keys.slice(0, Math.max(0, keys.length - max))) delete c[old];
+    localStorage.setItem(key, JSON.stringify(c));
+  } catch {
+    /* storage full or blocked: the cache is optional */
   }
 }
 
@@ -68,7 +107,12 @@ async function fetchJson<T>(url: string, outer?: AbortSignal): Promise<T> {
   outer?.addEventListener('abort', onOuter);
   try {
     const res = await fetch(url, { signal: ac.signal });
-    if (res.status === 429 || res.status >= 500) throw new OffError('busy', res.status);
+    if (res.status === 429) {
+      const wait = Math.min(120, Math.max(15, parseInt(res.headers.get('retry-after') ?? '', 10) || 30));
+      cooldownUntil = Date.now() + wait * 1000;
+      throw new OffError('limit', 429, wait);
+    }
+    if (res.status >= 500) throw new OffError('busy', res.status);
     if (res.status === 401 || res.status === 403) throw new OffError('blocked', res.status);
     if (!res.ok) throw new OffError('busy', res.status);
     return (await res.json()) as T;
@@ -85,6 +129,7 @@ async function fetchJson<T>(url: string, outer?: AbortSignal): Promise<T> {
 
 /** Tries each server in turn, then the same server once more. Cancels are passed straight through. */
 async function getFrom<T>(path: string, signal?: AbortSignal): Promise<T> {
+  if (cooldownLeft() > 0) throw new OffError('limit', 429, cooldownLeft());
   let last: unknown;
   for (const base of [...HOSTS, HOSTS[0]]) {
     try {
@@ -92,7 +137,7 @@ async function getFrom<T>(path: string, signal?: AbortSignal): Promise<T> {
     } catch (e) {
       if (signal?.aborted) throw e;
       last = e;
-      if (e instanceof OffError && e.kind === 'offline') break;
+      if (e instanceof OffError && (e.kind === 'offline' || e.kind === 'limit')) break; // another server won't help
     }
   }
   throw last;
@@ -102,6 +147,10 @@ async function getFrom<T>(path: string, signal?: AbortSignal): Promise<T> {
 export function explain(e: unknown): string {
   const k = e instanceof OffError ? e.kind : 'busy';
   if (k === 'offline') return "You're offline. Use Grams or Saved, or try again with a connection.";
+  if (k === 'limit') {
+    const n = e instanceof OffError && e.retryIn ? e.retryIn : 30;
+    return `Too many lookups in a short time. The food database only allows about 10 searches a minute. Wait ${n} seconds and try again, or use Saved or Grams.`;
+  }
   if (k === 'slow') return 'The food database is slow right now. Try again in a minute, or use Grams.';
   if (k === 'blocked') return 'The food database refused the request. A VPN, Private Relay or content blocker can cause this. Try turning it off, or use Grams.';
   return 'The food database is busy or down right now. Try again in a minute, or use Grams.';
@@ -110,9 +159,13 @@ export function explain(e: unknown): string {
 export async function byBarcode(code: string, signal?: AbortSignal): Promise<Product | undefined> {
   const clean = code.replace(/\D/g, '');
   if (clean.length < 6) return undefined;
+  const hit = readCache<Product>(KB)[clean];
+  if (hit) return hit;
   const j = await getFrom<{ status?: number; product?: Raw }>(`/api/v2/product/${clean}.json?fields=${FIELDS}`, signal);
   if (j.status !== 1 || !j.product) return undefined;
-  return toProduct({ ...j.product, code: clean });
+  const p = toProduct({ ...j.product, code: clean });
+  if (p?.complete) writeCache(KB, clean, p, 150);
+  return p;
 }
 
 type SalHit = Omit<Raw, 'brands'> & { brands?: string | string[] };
@@ -126,14 +179,25 @@ async function searchNew(term: string, signal?: AbortSignal): Promise<Product[]>
 }
 
 export async function search(q: string, signal?: AbortSignal): Promise<Product[]> {
-  const term = q.trim();
-  if (term.length < 2) return [];
+  const term = q.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (term.length < 3) return [];
+  const hit = readCache<Product[]>(KS)[term];
+  if (hit) return hit;
+  if (cooldownLeft() > 0) throw new OffError('limit', 429, cooldownLeft());
+  takeSearchSlot();
+  const out = await searchNet(term, signal);
+  if (out.length) writeCache(KS, term, out, 40);
+  return out;
+}
+
+async function searchNet(term: string, signal?: AbortSignal): Promise<Product[]> {
   const path = `/cgi/search.pl?search_terms=${encodeURIComponent(term)}&search_simple=1&action=process&json=1&page_size=20&fields=${FIELDS}`;
   try {
     const j = await getFrom<{ products?: Raw[] }>(path, signal);
     return (j.products ?? []).map(toProduct).filter((x): x is Product => !!x && x.complete);
   } catch (e) {
     if (signal?.aborted) throw e;
+    if (e instanceof OffError && e.kind === 'limit') throw e;
     // The older search endpoint is the one that falls over most. Try the newer search service before giving up.
     try {
       return await searchNew(term, signal);
