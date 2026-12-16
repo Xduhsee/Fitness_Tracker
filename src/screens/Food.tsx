@@ -100,12 +100,12 @@ export function Food({ today }: { today: string }) {
               <div className="sg" style={{ fontSize: 16 }}>
                 Meal {n} <span className="muted small" style={{ fontWeight: 500 }}>· {list[0].t}</span>
               </div>
-              <div className="row" style={{ gap: 6 }}>
-                <span className="purple small" style={{ fontWeight: 600 }}>{t.kcal} kcal · {r0(t.p)} g protein</span>
-                <button className="icon-btn" style={{ width: 44, height: 44 }} aria-label={`Meal ${n} options`} onClick={() => setMealMenu(n)}>
-                  <Icon name="plus" size={18} />
-                </button>
-              </div>
+              <button className="icon-btn" style={{ width: 44, height: 44 }} aria-label={`Meal ${n} options`} onClick={() => setMealMenu(n)}>
+                <Icon name="plus" size={18} />
+              </button>
+            </div>
+            <div className="purple small" style={{ fontWeight: 600, margin: '-4px 0 6px' }}>
+              {t.kcal} kcal · {r0(t.p)}P · {r0(t.c)}C · {r0(t.f)}F
             </div>
             {list.map((e) => (
               <button key={e.id} className="listrow" style={{ width: '100%', background: 'none', border: 0, borderBottom: '1px solid var(--line)', textAlign: 'left', padding: 0 }} onClick={() => setEdit(e)}>
@@ -239,8 +239,8 @@ function CopyDay({ target, onClose }: { target: string; onClose: () => void }) {
           <div key={n} className="card tight stack" style={{ gap: 6 }}>
             <div className="row between">
               <div className="sg" style={{ fontSize: 16 }}>Meal {n} <span className="muted small" style={{ fontWeight: 500 }}>· {list[0].t}</span></div>
-              <span className="purple small" style={{ fontWeight: 600 }}>{t.kcal} kcal · {r0(t.p)} g protein</span>
             </div>
+            <div className="purple small" style={{ fontWeight: 600 }}>{t.kcal} kcal · {r0(t.p)}P · {r0(t.c)}C · {r0(t.f)}F</div>
             <div className="small muted">{list.map((e) => e.name).join(', ')}</div>
             {done ? (
               <div className="row" style={{ gap: 8 }}>
