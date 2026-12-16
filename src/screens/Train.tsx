@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Confirm, Header, Icon, NumField, SetInput, Sheet, toast, SheetActions } from '../components/ui';
 import { est1RM, lastSets, liftHistory, liftKey, sessionVolume } from '../lib/calc';
-import { dow, fmtLong } from '../lib/dates';
+import { DOW_SHORT, dow, fmtLong } from '../lib/dates';
 import { useTick } from '../lib/hooks';
-import { DAYS, dayByKey, weekInfo, weekNumber, type Day } from '../lib/plan';
+import { DAYS, dayByKey, hasProgram, programWeeks, weekInfo, weekNumber, type Day } from '../lib/plan';
 import { canRest, dayOn, isRestTaken } from '../lib/schedule';
 import { RestSheet } from '../components/Rest';
 import { FREE, buildSession, buildSets, bumpHint, defFor, fmtSets, mmss, round5 } from '../lib/session';
@@ -34,7 +34,7 @@ export function Train({ today }: { today: string }) {
 
   if (view === 'history') return <Lifts onBack={() => setView('session')} />;
 
-  const kicker = `${fmtLong(today)} · ${wk >= 1 && wk <= 16 ? `week ${wk}${w ? ` · block ${w.block}` : ''}` : wk === 0 ? 'bridge week' : 'program complete'}`;
+  const kicker = `${fmtLong(today)} · ${wk >= 1 && wk <= programWeeks() ? `week ${wk}${w ? ` · block ${w.block}` : ''}` : !hasProgram() ? 'free training' : wk === 0 ? 'bridge week' : 'program complete'}`;
 
   return (
     <div className="stack">
@@ -48,7 +48,7 @@ export function Train({ today }: { today: string }) {
         }
       />
 
-      {wk === 0 && (
+      {wk === 0 && hasProgram() && (
         <div className="banner">
           <span>Bridge week. The new split starts {fmtLong(s.settings.programStart)}. Keep your current routine and log it as a free workout.</span>
         </div>
@@ -59,7 +59,7 @@ export function Train({ today }: { today: string }) {
             <div className="label">{w.kind === 'deload' ? 'Deload week' : w.kind === 'retest' ? 'Retest week' : 'This week'}</div>
             <div className="small body">{w.blurb}</div>
           </div>
-          <span className="chip">{w.left} reps left</span>
+          {w.left && <span className="chip">{w.left} reps left</span>}
         </div>
       )}
 
@@ -67,7 +67,7 @@ export function Train({ today }: { today: string }) {
         {wk === 0 && <button className="pill" aria-pressed={key === FREE} onClick={() => setPick(FREE)}>Free</button>}
         {DAYS.map((d) => (
           <button key={d.key} className="pill" aria-pressed={key === d.key} onClick={() => setPick(d.key)}>
-            {d.key[0].toUpperCase() + d.key.slice(1)}
+            {DOW_SHORT[d.dow]}
           </button>
         ))}
         {wk >= 1 && <button className="pill" aria-pressed={key === FREE} onClick={() => setPick(FREE)}>Free</button>}
@@ -122,7 +122,7 @@ function Preview({ today, dayKey, day, week }: { today: string; dayKey: string; 
       <button className="btn primary block" onClick={start} data-testid={`start-${dayKey}`}>
         Start workout
       </button>
-      {week >= 1 && week <= 16 && canRest(s, today) && (
+      {week >= 1 && week <= programWeeks() && canRest(s, today) && (
         <button className="btn ghost block" onClick={() => setRest(true)}>Take a rest day</button>
       )}
       {rest && <RestSheet date={today} on onClose={() => setRest(false)} />}
@@ -321,7 +321,7 @@ function Exercise({
         )}
       </div>
       <div className="small muted">
-        {perHand ? 'Weight is per hand. ' : ''}{def.perLeg ? 'Reps are per leg. ' : ''}{def.main && weekInfo(week) ? `Leave ${weekInfo(week)!.left} in the tank.` : ''}
+        {perHand ? 'Weight is per hand. ' : ''}{def.perLeg ? 'Reps are per leg. ' : ''}{def.main && weekInfo(week)?.left ? `Leave ${weekInfo(week)!.left} in the tank.` : ''}
       </div>
       {hint && <div className="small green">{hint}</div>}
 
@@ -462,6 +462,7 @@ function Conditioning({ today, dow: d, lifting }: { today: string; dow: number; 
   }, [pt?.extraSets, pt?.extraMin]);
 
   const over = (sets ?? 0) > 4 || (min ?? 0) > 10;
+  if (s.settings.conditioning === false) return null;
   return (
     <>
       {d !== 4 && lifting && (

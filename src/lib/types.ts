@@ -1,3 +1,5 @@
+import type { Program } from './plan';
+
 export type Macro = { p: number; c: number; f: number };
 
 export const kcalOf = (m: Macro, other = 0) => Math.round(m.p * 4 + m.c * 4 + m.f * 9 + other);
@@ -80,6 +82,8 @@ export type Settings = {
   calorieFloor: number;
   resetApplied?: string;
   lastBackup?: string;
+  conditioning?: boolean; // show the incline-walk and Friday PT cards (on unless turned off)
+  setupDone?: boolean; // false until first-run setup is finished
 };
 
 export type AppState = {
@@ -94,6 +98,7 @@ export type AppState = {
   sessions: Session[];
   pt: PTLog[];
   restDays: string[]; // dates the user took off; the week's sessions slide forward
+  program?: Program; // a custom training program; absent means the built-in 16-week cut
 };
 
 export type PhotoMeta = { id: string; date: string; label: 'Front' | 'Side' | 'Back'; };

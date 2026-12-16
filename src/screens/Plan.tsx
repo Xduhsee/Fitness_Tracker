@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Header } from '../components/ui';
 import { addDays, DOW_SHORT, fmtLong, fmtShort } from '../lib/dates';
-import { DAYS, targetsFor, weekInfo, weekNumber, weekStart } from '../lib/plan';
+import { DAYS, getProgram, hasProgram, programWeeks, targetsFor, weekInfo, weekNumber, weekStart } from '../lib/plan';
 import { canRest, scheduleFor } from '../lib/schedule';
 import { RestSheet } from '../components/Rest';
 import { useStore } from '../lib/store';
@@ -23,19 +23,40 @@ export function Plan({ today }: { today: string }) {
   const s = useStore();
   const { programStart, targets } = s.settings;
   const cur = weekNumber(programStart, today);
-  const [sel, setSel] = useState<number>(cur >= 1 && cur <= 16 ? cur : 1);
-  const w = weekInfo(sel)!;
+  const nWeeks = programWeeks();
+  const [sel, setSel] = useState<number>(cur >= 1 && cur <= nWeeks ? cur : 1);
+  const w = weekInfo(sel);
   const start = weekStart(programStart, sel);
   const end = addDays(start, 6);
   const sch = scheduleFor(s, start);
   const [restFor, setRestFor] = useState<null | { date: string; on: boolean }>(null);
 
+  if (!hasProgram() || !w) {
+    return (
+      <div className="stack">
+        <Header kicker="No program loaded" title="Plan" />
+        <div className="card stack">
+          <p className="body">There is no training program yet. Log workouts as free sessions on the Train tab, or import a program file from Settings.</p>
+        </div>
+        <div className="grid2">
+          {(['train', 'rest'] as const).map((k) => (
+            <div key={k} className="tile">
+              <div className="label">{k === 'train' ? 'Training days' : 'Rest days'}</div>
+              <div className="v">{kcalOf(targets[k]).toLocaleString()}</div>
+              <div className="small muted">{targets[k].p}P · {targets[k].c}C · {targets[k].f}F</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="stack">
-      <Header kicker={`Cut · ${fmtShort(programStart)} to ${fmtShort(addDays(programStart, 16 * 7 - 1))}`} title="Plan" right={<span className="chip">16 weeks</span>} />
+      <Header kicker={`${getProgram().name} · ${fmtShort(programStart)} to ${fmtShort(addDays(programStart, nWeeks * 7 - 1))}`} title="Plan" right={<span className="chip">{nWeeks} weeks</span>} />
 
       <div className="grid2" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }} role="group" aria-label="Weeks">
-        {Array.from({ length: 16 }, (_, i) => i + 1).map((n) => {
+        {Array.from({ length: nWeeks }, (_, i) => i + 1).map((n) => {
           const wi = weekInfo(n)!;
           const kind = n === cur ? 'now' : wi.kind === 'build' ? '' : wi.kind;
           return (
@@ -63,12 +84,10 @@ export function Plan({ today }: { today: string }) {
             <div className="label">Week {sel} · block {w.block}</div>
             <div className="sg" style={{ fontSize: 20 }}>{fmtShort(start)} to {fmtShort(end)}</div>
           </div>
-          <span className="chip">{w.left} left</span>
+          {w.left && <span className="chip">{w.left} left</span>}
         </div>
         <p className="small body" style={{ margin: '8px 0' }}>{w.blurb}</p>
-        <div className="small muted">
-          Main lifts: {mainSummary(w.main)}
-        </div>
+        {w.main.length > 0 && <div className="small muted">Main lifts: {mainSummary(w.main)}</div>}
       </div>
 
       <div className="card tight">
@@ -121,7 +140,7 @@ export function Plan({ today }: { today: string }) {
 
       {restFor && <RestSheet date={restFor.date} on={restFor.on} onClose={() => setRestFor(null)} />}
 
-      <p className="small muted">Plan runs Monday to Friday. Weigh in every morning and send the Saturday check-in. {sel === cur ? `Today is ${fmtLong(today)}.` : ''}</p>
+      <p className="small muted">Sessions: {DAYS.map((d) => `${DOW_SHORT[d.dow]} ${d.title}`).join(', ')}. Weigh in every morning and send the Saturday check-in. {sel === cur ? `Today is ${fmtLong(today)}.` : ''}</p>
     </div>
   );
 }

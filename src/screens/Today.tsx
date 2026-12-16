@@ -4,7 +4,7 @@ import { backupDue } from '../lib/backup';
 import { avg7, calibration, foodOn, r0, r1, totals, weekDelta, weightOn } from '../lib/calc';
 import { diffDays, dow, fmtLong, fmtShort } from '../lib/dates';
 import { listPhotos } from '../lib/photos';
-import { weekInfo, weekNumber } from '../lib/plan';
+import { hasProgram, programWeeks, weekInfo, weekNumber } from '../lib/plan';
 import { canRest, dayOn, isRestTaken, targetsOn } from '../lib/schedule';
 import { RestSheet } from '../components/Rest';
 import { VersionTag } from '../components/Version';
@@ -53,7 +53,7 @@ export function Today({ today, go, open }: { today: string; go: (t: Tab) => void
   const calDays = diffDays(s.settings.resetDate, s.settings.calStart) + 1;
   const calDone = Math.min(calDays, Math.max(0, diffDays(today, s.settings.calStart) + 1));
 
-  const kicker = wk >= 1 && wk <= 16 ? `Week ${wk} of 16 · ${fmtLong(today)}` : wk === 0 ? `Bridge week · ${fmtLong(today)}` : fmtLong(today);
+  const kicker = wk >= 1 && wk <= programWeeks() ? `Week ${wk} of ${programWeeks()} · ${fmtLong(today)}` : wk === 0 && hasProgram() ? `Bridge week · ${fmtLong(today)}` : fmtLong(today);
   const chip = w?.dietBreak ? 'Diet break' : w?.kind === 'deload' ? 'Deload' : w?.kind === 'retest' ? 'Retest' : inCal ? 'Calibration' : undefined;
 
   return (
@@ -94,10 +94,10 @@ export function Today({ today, go, open }: { today: string; go: (t: Tab) => void
       <div className="card">
         {wk === 0 || !day ? (
           <>
-            <div className="label">{wk === 0 ? 'Bridge week' : restTaken ? 'Rest day taken' : 'Recovery'}</div>
-            <div className="sg" style={{ fontSize: 22, margin: '6px 0 4px' }}>{anySess ? anySess.title : wk === 0 ? 'Your current routine' : 'Rest day'}</div>
+            <div className="label">{wk === 0 ? (hasProgram() ? 'Bridge week' : 'Free training') : restTaken ? 'Rest day taken' : 'Recovery'}</div>
+            <div className="sg" style={{ fontSize: 22, margin: '6px 0 4px' }}>{anySess ? anySess.title : wk === 0 ? (hasProgram() ? 'Your current routine' : 'Log what you lift') : 'Rest day'}</div>
             <p className="small body" style={{ marginBottom: 12 }}>
-              {wk === 0 ? `The new split starts ${fmtShort(s.settings.programStart)}. Until then, log what you lift as a free workout.` : 'No lifting. Sleep 7 to 8 hours and hit your protein.'}
+              {wk === 0 ? (hasProgram() ? `The new split starts ${fmtShort(s.settings.programStart)}. Until then, log what you lift as a free workout.` : 'No program is loaded. Log each workout as you go, or import a program in Settings.') : 'No lifting. Sleep 7 to 8 hours and hit your protein.'}
             </p>
             {wk === 0 && (
               <button className="btn primary block" onClick={() => { startToday(today, FREE); go('train'); }}>{sess ? 'Open workout' : 'Start free workout'}</button>

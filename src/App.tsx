@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Icon, Toast } from './components/ui';
 import { UpdateBar } from './components/Version';
 import { useTick, useToday } from './lib/hooks';
-import { requestPersistence } from './lib/store';
+import { requestPersistence, useStore } from './lib/store';
 import { addRest, stopRest, useRest } from './lib/timer';
 import { mmss } from './lib/session';
 import { Food } from './screens/Food';
@@ -10,6 +10,7 @@ import { Photos } from './screens/Photos';
 import { Plan } from './screens/Plan';
 import { Report } from './screens/Report';
 import { Settings } from './screens/Settings';
+import { Setup } from './screens/Setup';
 import { Today } from './screens/Today';
 import { Train } from './screens/Train';
 import { Weight } from './screens/Weight';
@@ -30,10 +31,19 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('today');
   const [overlay, setOverlay] = useState<Overlay>(null);
   const timer = useRest();
+  const setupDone = useStore().settings.setupDone !== false;
 
   useEffect(() => {
     requestPersistence();
   }, []);
+
+  // After Start fresh, land on Today once setup finishes instead of the old Settings view.
+  useEffect(() => {
+    if (!setupDone) {
+      setOverlay(null);
+      setTab('today');
+    }
+  }, [setupDone]);
 
   // Let the phone's back gesture close a full-screen view instead of leaving the app.
   useEffect(() => {
@@ -55,6 +65,8 @@ export default function App() {
     setTab(t);
     document.querySelector('.scroll')?.scrollTo({ top: 0 });
   };
+
+  if (!setupDone) return <><Setup today={today} /><Toast /></>;
 
   return (
     <div className="app">

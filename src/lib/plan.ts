@@ -18,14 +18,14 @@ export type Ex = {
 };
 
 export type Day = {
-  key: 'mon' | 'tue' | 'wed' | 'thu' | 'fri';
+  key: string;
   dow: number;
   title: string;
   focus: string;
   exercises: Ex[];
 };
 
-export const DAYS: Day[] = [
+const BUILTIN_DAYS: Day[] = [
   {
     key: 'mon',
     dow: 0,
@@ -100,9 +100,6 @@ export const DAYS: Day[] = [
   },
 ];
 
-export const dayByDow = (d: number): Day | undefined => DAYS.find((x) => x.dow === d);
-export const dayByKey = (k: string): Day | undefined => DAYS.find((x) => x.key === k);
-
 // ---------------------------------------------------------------- weeks
 
 export type WeekKind = 'build' | 'deload' | 'retest';
@@ -121,7 +118,7 @@ export type WeekInfo = {
 
 const rows = (sets: number, reps: string, pct = 100): MainRow[] => Array.from({ length: sets }, () => ({ reps, pct }));
 
-export function weekInfo(n: number): WeekInfo | undefined {
+function builtinWeek(n: number): WeekInfo | undefined {
   if (n < 1 || n > 16) return undefined;
   const mk = (block: number, kind: WeekKind, label: string, left: string, main: MainRow[], blurb: string, extra: Partial<WeekInfo> = {}): WeekInfo => ({ n, block, kind, label, left, main, blurb, ...extra });
   switch (n) {
@@ -144,15 +141,50 @@ export function weekInfo(n: number): WeekInfo | undefined {
   }
 }
 
+/** A training program: the weekly sessions plus a table with one entry per week. */
+export type Program = {
+  name: string;
+  author?: string;
+  days: Day[];
+  weeks: WeekInfo[];
+};
+
+export const BUILTIN: Program = {
+  name: '16-week cut',
+  days: BUILTIN_DAYS,
+  weeks: Array.from({ length: 16 }, (_, i) => builtinWeek(i + 1)!),
+};
+
+/** The program in use. Replaced by the store whenever the saved state changes. */
+let current: Program = BUILTIN;
+export let DAYS: Day[] = current.days;
+
+export function setProgram(p: Program | undefined) {
+  current = p ?? BUILTIN;
+  DAYS = current.days;
+}
+export const getProgram = (): Program => current;
+export const programWeeks = (): number => current.weeks.length;
+export const hasProgram = (): boolean => current.days.length > 0 && current.weeks.length > 0;
+
+export const dayByDow = (d: number): Day | undefined => DAYS.find((x) => x.dow === d);
+export const dayByKey = (k: string): Day | undefined => DAYS.find((x) => x.key === k);
+
+export function weekInfo(n: number): WeekInfo | undefined {
+  return current.weeks[n - 1];
+}
+
 export function weekStart(programStart: string, n: number): string {
   return addDays(programStart, (n - 1) * 7);
 }
 
-/** 0 before the program starts, 1-16 during, 17 after. */
+/** 0 before the program starts (or with no program), 1..N during, N+1 after. */
 export function weekNumber(programStart: string, date: string): number {
+  const n = current.weeks.length;
+  if (!n) return 0;
   const d = diffDays(date, programStart);
   if (d < 0) return 0;
-  return Math.min(17, Math.floor(d / 7) + 1);
+  return Math.min(n + 1, Math.floor(d / 7) + 1);
 }
 
 // ---------------------------------------------------------------- planned sets
@@ -162,7 +194,7 @@ export type PlannedSet = { reps: string; pct?: number; tag?: 'burnout' };
 export function plannedSets(ex: Ex, week: number): PlannedSet[] {
   const w = weekInfo(week);
   if (ex.main) {
-    const base = w ? w.main : rows(ex.sets, ex.reps);
+    const base = w && w.main.length ? w.main : w?.kind === 'deload' ? rows(Math.ceil(ex.sets / 2), ex.reps, 90) : rows(ex.sets, ex.reps);
     const capped = ex.maxSets ? base.slice(0, ex.maxSets) : base;
     return capped.map((r) => ({ reps: r.reps, pct: r.pct }));
   }
@@ -177,7 +209,7 @@ export const firstRep = (reps: string): number => parseInt(reps, 10) || 0;
 
 // ---------------------------------------------------------------- macros
 
-export const isTrainingDay = (date: string): boolean => dow(date) <= 4;
+export const isTrainingDay = (date: string): boolean => (DAYS.length ? DAYS.some((d) => d.dow === dow(date)) : dow(date) <= 4);
 
 export function targetsFor(date: string, targets: { train: Macro; rest: Macro }, programStart: string): Macro & { dietBreak: boolean } {
   const base = isTrainingDay(date) ? targets.train : targets.rest;

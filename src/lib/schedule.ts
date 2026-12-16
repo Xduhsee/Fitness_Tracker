@@ -1,13 +1,13 @@
 import { addDays, dow, range } from './dates';
-import { DAYS, targetsFor, weekNumber, type Day } from './plan';
+import { DAYS, isTrainingDay, programWeeks, targetsFor, weekNumber, type Day } from './plan';
 import type { AppState, Macro } from './types';
 
-// The plan is five sessions a week in a fixed order. A "rest day" blocks a date and every
-// later movable session slides to the next free date. Friday is anchored to Friday (PT day)
-// unless Friday itself is the rest day. Sessions that no longer fit by Sunday are dropped.
+// The plan is a fixed order of sessions each week. A "rest day" blocks a date and every
+// later movable session slides to the next free date. A session planned for Friday stays on
+// Friday (PT day) unless Friday itself is the rest day. Sessions that no longer fit by
+// Sunday are dropped.
 
 type Key = Day['key'];
-const ORDER: Key[] = ['mon', 'tue', 'wed', 'thu', 'fri'];
 
 export type Slot = {
   date: string;
@@ -23,6 +23,9 @@ export const mondayOf = (date: string) => addDays(date, -dow(date));
 type DoneSession = { dayKey: string; date: string };
 
 export function weekSchedule(monday: string, restDays: string[], done: DoneSession[] = []): WeekSchedule {
+  const ORDER: Key[] = [...DAYS].sort((a, b) => a.dow - b.dow).map((d) => d.key);
+  const dowOf = (k: Key) => DAYS.find((d) => d.key === k)?.dow ?? 0;
+  const anchor: Key | undefined = DAYS.find((d) => d.dow === 4)?.key;
   const dates = range(monday, addDays(monday, 6));
   const blocked = new Set(restDays.filter((d) => dates.includes(d)));
   const assigned = new Map<string, Key>(); // date -> key
@@ -38,8 +41,8 @@ export function weekSchedule(monday: string, restDays: string[], done: DoneSessi
   }
 
   const friDate = dates[4];
-  const fridayFree = !blocked.has(friDate);
-  const movable: Key[] = fridayFree ? ['mon', 'tue', 'wed', 'thu'] : [...ORDER];
+  const fridayFree = !!anchor && !blocked.has(friDate);
+  const movable: Key[] = fridayFree ? ORDER.filter((k) => k !== anchor) : [...ORDER];
   const dropped: Key[] = [];
   let last = -1;
 
@@ -52,7 +55,7 @@ export function weekSchedule(monday: string, restDays: string[], done: DoneSessi
     let spot = -1;
     for (let i = last + 1; i < 7; i++) {
       if (blocked.has(dates[i]) || assigned.has(dates[i])) continue;
-      if (fridayFree && i === 4 && !placed.has('fri')) continue; // Friday is reserved for Friday's session
+      if (fridayFree && i === 4 && !placed.has(anchor!)) continue; // Friday is reserved for Friday's session
       spot = i;
       break;
     }
@@ -65,7 +68,7 @@ export function weekSchedule(monday: string, restDays: string[], done: DoneSessi
     last = spot;
   }
 
-  if (fridayFree && !placed.has('fri')) {
+  if (fridayFree && !placed.has(anchor!)) {
     let spot = -1;
     for (let i = 4; i < 7; i++) {
       if (!assigned.has(dates[i]) && !blocked.has(dates[i])) {
@@ -73,20 +76,20 @@ export function weekSchedule(monday: string, restDays: string[], done: DoneSessi
         break;
       }
     }
-    if (spot < 0) dropped.push('fri');
-    else assigned.set(dates[spot], 'fri');
+    if (spot < 0) dropped.push(anchor!);
+    else assigned.set(dates[spot], anchor!);
   }
 
   const slots: Slot[] = dates.map((date, i) => {
     const key = assigned.get(date) ?? null;
-    return { date, key, rest: blocked.has(date), moved: key !== null && ORDER.indexOf(key) !== i };
+    return { date, key, rest: blocked.has(date), moved: key !== null && dowOf(key) !== i };
   });
   return { slots, dropped };
 }
 
 export function scheduleFor(s: AppState, date: string, extraRest: string[] = []): WeekSchedule | undefined {
   const wk = weekNumber(s.settings.programStart, date);
-  if (wk < 1 || wk > 16) return undefined;
+  if (wk < 1 || wk > programWeeks()) return undefined;
   const monday = mondayOf(date);
   const done = s.sessions.filter((x) => x.date >= monday && x.date <= addDays(monday, 6)).map((x) => ({ dayKey: x.dayKey, date: x.date }));
   return weekSchedule(monday, [...s.restDays, ...extraRest], done);
@@ -101,7 +104,7 @@ export function dayOn(s: AppState, date: string): Day | undefined {
 
 export function isTrainingOn(s: AppState, date: string): boolean {
   const sch = scheduleFor(s, date);
-  if (!sch) return dow(date) <= 4; // before and after the program: weekday pattern
+  if (!sch) return isTrainingDay(date); // before and after the program: weekday pattern
   return sch.slots.find((x) => x.date === date)?.key != null;
 }
 
@@ -109,7 +112,7 @@ export function isTrainingOn(s: AppState, date: string): boolean {
 export function targetsOn(s: AppState, date: string): Macro & { dietBreak: boolean } {
   const base = targetsFor(date, s.settings.targets, s.settings.programStart); // weekday pattern
   const training = isTrainingOn(s, date);
-  if (training === dow(date) <= 4) return base;
+  if (training === isTrainingDay(date)) return base;
   // A session moved onto the weekend (or off a weekday): swap the day type, keep the diet-break carbs.
   const t = training ? s.settings.targets.train : s.settings.targets.rest;
   return { p: t.p, c: t.c + (base.dietBreak ? 75 : 0), f: t.f, dietBreak: base.dietBreak };
@@ -120,6 +123,6 @@ export const isRestTaken = (s: AppState, date: string) => s.restDays.includes(da
 /** Can this date be switched to a rest day? Not if a workout was started or finished on it. */
 export function canRest(s: AppState, date: string): boolean {
   const wk = weekNumber(s.settings.programStart, date);
-  if (wk < 1 || wk > 16) return false;
+  if (wk < 1 || wk > programWeeks()) return false;
   return !s.sessions.some((x) => x.date === date && x.exercises.some((e) => e.sets.some((t) => t.done)));
 }

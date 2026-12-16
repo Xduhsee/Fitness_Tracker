@@ -15,7 +15,7 @@ export function RestSheet({ date, on, onClose }: { date: string; on: boolean; on
   if (!now || !after) {
     return (
       <Sheet title="Rest day" onClose={onClose}>
-        <p className="body">Rest days only shift sessions while the 16-week plan is running.</p>
+        <p className="body">Rest days only shift sessions while your program is running.</p>
         <SheetActions><button className="btn ghost block" onClick={onClose}>OK</button></SheetActions>
       </Sheet>
     );
@@ -26,7 +26,7 @@ export function RestSheet({ date, on, onClose }: { date: string; on: boolean; on
   return (
     <Sheet title={on ? 'Take a rest day?' : 'Undo this rest day?'} onClose={onClose}>
       <p className="body">
-        {on ? `${fmtLong(date)} becomes a rest day. The sessions after it slide forward. Friday stays on Friday.` : `${fmtLong(date)} goes back to the normal schedule.`}
+        {on ? `${fmtLong(date)} becomes a rest day. The sessions after it slide forward.${DAYS.some((d) => d.dow === 4) ? ' Friday stays on Friday.' : ''}` : `${fmtLong(date)} goes back to the normal schedule.`}
       </p>
       <div className="card tight">
         <div className="label" style={{ paddingTop: 4 }}>New week</div>

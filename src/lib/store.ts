@@ -1,14 +1,16 @@
 import { useSyncExternalStore } from 'react';
-import { DEFAULTS } from './plan';
-import { uid, ymd } from './dates';
-import type { AppState, Daily, FoodEntry, Meas, PTLog, SavedFood, SavedMeal, Session, Settings } from './types';
+import { DEFAULTS, setProgram } from './plan';
+import { parseProgram } from './program';
+import { addDays, uid, ymd } from './dates';
+import type { Program } from './plan';
+import { kcalOf, type AppState, type Daily, type FoodEntry, type Macro, type Meas, type PTLog, type SavedFood, type SavedMeal, type Session, type Settings } from './types';
 
 const KEY = 'ft.v1';
 
 function fresh(): AppState {
   return {
     v: 1,
-    settings: { ...DEFAULTS, targets: { train: { ...DEFAULTS.targets.train }, rest: { ...DEFAULTS.targets.rest } } },
+    settings: { ...DEFAULTS, setupDone: false, targets: { train: { ...DEFAULTS.targets.train }, rest: { ...DEFAULTS.targets.rest } } },
     weights: [],
     meas: [],
     daily: [],
@@ -31,6 +33,8 @@ export function normalize(raw: unknown): AppState {
     settings: {
       ...base.settings,
       ...(r.settings ?? {}),
+      // Anything saved before first-run setup existed counts as set up.
+      setupDone: r.settings ? r.settings.setupDone ?? true : false,
       targets: {
         train: { ...base.settings.targets.train, ...(r.settings?.targets?.train ?? {}) },
         rest: { ...base.settings.targets.rest, ...(r.settings?.targets?.rest ?? {}) },
@@ -45,6 +49,7 @@ export function normalize(raw: unknown): AppState {
     sessions: Array.isArray(r.sessions) ? r.sessions : [],
     pt: Array.isArray(r.pt) ? r.pt : [],
     restDays: Array.isArray(r.restDays) ? r.restDays : [],
+    program: r.program ? parseProgram(r.program).program : undefined,
   };
 }
 
@@ -59,6 +64,7 @@ function load(): AppState {
 }
 
 let state: AppState = load();
+setProgram(state.program);
 const listeners = new Set<() => void>();
 export let saveError = false;
 
@@ -73,6 +79,7 @@ function persist() {
 
 export function update(fn: (s: AppState) => AppState) {
   state = fn(state);
+  setProgram(state.program);
   persist();
   listeners.forEach((l) => l());
 }
@@ -198,5 +205,33 @@ export const actions = {
 
   wipe() {
     update(() => fresh());
+  },
+
+  setProgramData(p: Program | undefined) {
+    update((s) => ({ ...s, program: p }));
+  },
+
+  /** Finish first-run setup: goals, macros, program and the calibration window. */
+  completeSetup(i: { weight?: number; goalLb: number; goalDate: string; train: Macro; rest: Macro; program?: Program; programStart: string; today: string }) {
+    update((s) => {
+      const lowest = Math.min(kcalOf(i.train), kcalOf(i.rest));
+      return {
+        ...s,
+        settings: {
+          ...s.settings,
+          goalLb: i.goalLb,
+          goalDate: i.goalDate,
+          targets: { train: i.train, rest: i.rest },
+          programStart: i.programStart,
+          calStart: i.today,
+          resetDate: addDays(i.today, 13),
+          calorieFloor: Math.max(1200, Math.round((lowest - 300) / 50) * 50),
+          resetApplied: undefined,
+          setupDone: true,
+        },
+        program: i.program,
+        weights: i.weight ? upsertBy(s.weights, { date: i.today, lb: i.weight }, (w) => w.date === i.today) : s.weights,
+      };
+    });
   },
 };

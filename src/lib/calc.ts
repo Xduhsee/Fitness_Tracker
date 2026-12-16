@@ -1,5 +1,5 @@
 import { addDays, diffDays, dow, fmtShort, range } from './dates';
-import { dayByKey, weekNumber } from './plan';
+import { dayByKey, programWeeks, weekNumber } from './plan';
 import { scheduleFor, targetsOn } from './schedule';
 import { kcalOf } from './types';
 import type { AppState, Daily, FoodEntry, Macro, Session, Settings, Weigh } from './types';
@@ -243,7 +243,7 @@ export function buildReport(s: AppState, date: string): Report {
 
 export function reportText(r: Report): string {
   const L: string[] = [];
-  L.push(`CHECK-IN · ${fmtShort(addDays(r.date, -6))} to ${fmtShort(r.date)}${r.week >= 1 && r.week <= 16 ? ` · Week ${r.week}` : ''}`);
+  L.push(`CHECK-IN · ${fmtShort(addDays(r.date, -6))} to ${fmtShort(r.date)}${r.week >= 1 && r.week <= programWeeks() ? ` · Week ${r.week}` : ''}`);
   L.push(`Avg weight: ${r.avgWeight ?? 'n/a'} lb${r.weightDelta !== undefined ? ` (${r.weightDelta > 0 ? '+' : ''}${r.weightDelta} vs last week)` : ''}`);
   L.push(`Waist: ${r.waist ?? 'n/a'} in${r.waistChange !== undefined ? ` (${r.waistChange > 0 ? '+' : ''}${r.waistChange})` : ''}`);
   L.push(`Avg intake: ${r.avgKcal ?? 'n/a'} kcal · ${r.avgP ?? '-'}P / ${r.avgC ?? '-'}C / ${r.avgF ?? '-'}F (${r.loggedDays}/7 days logged)`);

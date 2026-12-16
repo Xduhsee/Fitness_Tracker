@@ -110,7 +110,7 @@ export function Photos({ today, onBack }: { today: string; onBack: () => void })
         </div>
       )}
 
-      {!list.length && !err && <div className="card"><p className="small muted">No photos yet. Take your baseline now so week 16 has something to beat.</p></div>}
+      {!list.length && !err && <div className="card"><p className="small muted">No photos yet. Take your baseline now so your last week has something to beat.</p></div>}
       {dates.map((d) => (
         <div key={d}>
           <div className="label" style={{ marginBottom: 8 }}>{fmtLong(d)}</div>

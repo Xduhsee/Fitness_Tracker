@@ -61,8 +61,12 @@ export function Report({ today, onBack }: { today: string; onBack: () => void })
 
       <div className="card tight row between">
         <div>
-          <div className="label">Friday extras</div>
-          <div style={{ fontSize: 14, marginTop: 4 }}>{r.pt ? `${r.pt.extraSets} sets · ${r.pt.extraMin} min` : 'None logged'}</div>
+          {s.settings.conditioning !== false && (
+            <>
+              <div className="label">Friday extras</div>
+              <div style={{ fontSize: 14, marginTop: 4 }}>{r.pt ? `${r.pt.extraSets} sets · ${r.pt.extraMin} min` : 'None logged'}</div>
+            </>
+          )}
         </div>
         <div className="small muted" style={{ textAlign: 'right' }}>Pain or issues<br />{r.pain.length ? r.pain.join('; ') : 'None reported'}</div>
       </div>
