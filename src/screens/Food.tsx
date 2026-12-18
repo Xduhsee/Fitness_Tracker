@@ -427,7 +427,8 @@ function AddFood({ date, meal: initialMeal, tab: initialTab, onClose }: { date: 
 
 // ---- spirits: one tap logs a pour
 
-// 80-proof (40% ABV) spirits are about 65 kcal per fl oz and have no carbs, fat or protein.
+// 80-proof (40% ABV) spirits are about 65 kcal per fl oz. The calories are charged to the carb budget
+// (4 kcal per gram), so a shot lowers the carbs left and the day's calories stay right.
 const SPIRITS = ['Tequila', 'Vodka', 'Whisky', 'Bourbon', 'Rum'];
 const KCAL_PER_OZ = 64.5;
 const POURS = [1, 1.5, 2];
@@ -457,18 +458,18 @@ function Spirits({ onAdd }: { onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>) => 
             key={name}
             className="btn ghost sm"
             style={{ flexDirection: 'column', minHeight: 56, lineHeight: 1.2 }}
-            aria-label={`Add ${n} ${name} ${n === 1 ? 'shot' : 'shots'}, ${kcal} kcal`}
+            aria-label={`Add ${n} ${name} ${n === 1 ? 'shot' : 'shots'}, ${kcal} kcal, ${r0(kcal / 4)} g carbs`}
             onClick={() => {
-              onAdd({ name: `${name} ${n === 1 ? 'shot' : `shots ×${n}`} (${oz} oz)`, p: 0, c: 0, f: 0, other: kcal, kcal, src: 'manual' });
+              onAdd({ name: `${name} ${n === 1 ? 'shot' : `shots ×${n}`} (${oz} oz)`, p: 0, c: kcal / 4, f: 0, kcal, src: 'manual' });
               setN(1);
             }}
           >
             <span>{name}</span>
-            <span style={{ fontSize: 11, fontWeight: 500, opacity: 0.8 }}>{kcal} kcal</span>
+            <span style={{ fontSize: 11, fontWeight: 500, opacity: 0.8 }}>{kcal} kcal · {r0(kcal / 4)}C</span>
           </button>
         ))}
       </div>
-      <p className="small muted">One tap adds it to the meal. Strong or heavy pours run higher, so use Extra kcal for those.</p>
+      <p className="small muted">One tap adds it to the meal. The calories come out of your carbs at 4 kcal per gram. Strong or heavy pours run higher, so adjust those by hand.</p>
     </div>
   );
 }
