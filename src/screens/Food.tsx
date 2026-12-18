@@ -131,6 +131,7 @@ export function Food({ today }: { today: string }) {
       {mealMenu !== null && (
         <MealMenu
           meal={mealMenu}
+          date={date}
           entries={meals.find((m) => m[0] === mealMenu)?.[1] ?? []}
           onClose={() => setMealMenu(null)}
           onAdd={() => {
@@ -272,11 +273,52 @@ function CopyDay({ target, onClose }: { target: string; onClose: () => void }) {
 
 // ------------------------------------------------------------------ meal menu
 
-function MealMenu({ meal, entries, onClose, onAdd }: { meal: number; entries: FoodEntry[]; onClose: () => void; onAdd: () => void }) {
+function MealMenu({ meal, date, entries, onClose, onAdd }: { meal: number; date: string; entries: FoodEntry[]; onClose: () => void; onAdd: () => void }) {
+  const s = useStore();
   const [name, setName] = useState(`Meal ${meal}`);
+  // target meal -> the entries this copy created, so each copy can be undone
+  const [copied, setCopied] = useState<Record<number, string[]>>({});
+  const today = foodOn(s, date);
+  const countIn = (n: number) => today.filter((e) => e.meal === n).length;
+  const copyTo = (n: number) => {
+    const ids = actions.addFoods(entries.map(({ id: _id, ...e }) => ({ ...e, date, meal: n, t: nowTime(), src: 'copy' as const })));
+    setCopied((c) => ({ ...c, [n]: [...(c[n] ?? []), ...ids] }));
+    toast(`Copied Meal ${meal} to Meal ${n}`);
+  };
+  const undoCopy = (n: number) => {
+    copied[n]?.forEach((id) => actions.deleteFood(id));
+    setCopied((c) => {
+      const { [n]: _gone, ...rest } = c;
+      return rest;
+    });
+  };
   return (
     <Sheet title={`Meal ${meal}`} onClose={onClose}>
       <button className="btn primary block" onClick={onAdd}>Add food to this meal</button>
+      {entries.length > 0 && (
+        <div className="stack" style={{ gap: 8 }} role="group" aria-label="Copy this meal to">
+          <div className="label">Copy this meal to</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+            {[1, 2, 3, 4, 5, 6].filter((n) => n !== meal).map((n) => {
+              const done = copied[n];
+              const have = countIn(n) - (done?.length ?? 0);
+              return (
+                <button
+                  key={n}
+                  className={`btn sm ${done ? 'primary' : 'ghost'}`}
+                  style={{ flexDirection: 'column', minHeight: 56, lineHeight: 1.2 }}
+                  aria-label={done ? `Meal ${n}, copied. Tap to undo` : `Copy to Meal ${n}${have ? `, adds to ${have} items` : ', empty'}`}
+                  onClick={() => (done ? undoCopy(n) : copyTo(n))}
+                >
+                  <span>{done ? `✓ Meal ${n}` : `Meal ${n}`}</span>
+                  <span style={{ fontSize: 11, fontWeight: 500, opacity: 0.8 }}>{done ? 'tap to undo' : have ? `${have} item${have === 1 ? '' : 's'}` : 'empty'}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="small muted">Copies every item in this meal. If the target already has food, the copy is added to it.</p>
+        </div>
+      )}
       <label className="field">
         <span>Save this meal as</span>
         <input className="input text" value={name} onChange={(e) => setName(e.target.value)} />
