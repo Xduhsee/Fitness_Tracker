@@ -425,6 +425,54 @@ function AddFood({ date, meal: initialMeal, tab: initialTab, onClose }: { date: 
   );
 }
 
+// ---- spirits: one tap logs a pour
+
+// 80-proof (40% ABV) spirits are about 65 kcal per fl oz and have no carbs, fat or protein.
+const SPIRITS = ['Tequila', 'Vodka', 'Whisky', 'Bourbon', 'Rum'];
+const KCAL_PER_OZ = 64.5;
+const POURS = [1, 1.5, 2];
+
+function Spirits({ onAdd }: { onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>) => void }) {
+  const [oz, setOz] = useState(1.5);
+  const [n, setN] = useState(1);
+  const kcal = Math.round(KCAL_PER_OZ * oz * n);
+  return (
+    <div className="stack" style={{ gap: 8 }} role="group" aria-label="Quick spirits">
+      <div className="label">Quick spirits · 80 proof</div>
+      <div className="row between" style={{ gap: 10 }}>
+        <div className="pills" aria-label="Pour size">
+          {POURS.map((x) => (
+            <button key={x} className="pill" aria-pressed={oz === x} onClick={() => setOz(x)}>{x} oz</button>
+          ))}
+        </div>
+        <div className="row" style={{ gap: 4 }}>
+          <button className="icon-btn" aria-label="Fewer shots" disabled={n <= 1} style={{ opacity: n <= 1 ? 0.3 : 1 }} onClick={() => setN(n - 1)}>−</button>
+          <span className="sg" style={{ minWidth: 28, textAlign: 'center' }} aria-live="polite">{n}</span>
+          <button className="icon-btn" aria-label="More shots" disabled={n >= 8} style={{ opacity: n >= 8 ? 0.3 : 1 }} onClick={() => setN(n + 1)}>+</button>
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+        {SPIRITS.map((name) => (
+          <button
+            key={name}
+            className="btn ghost sm"
+            style={{ flexDirection: 'column', minHeight: 56, lineHeight: 1.2 }}
+            aria-label={`Add ${n} ${name} ${n === 1 ? 'shot' : 'shots'}, ${kcal} kcal`}
+            onClick={() => {
+              onAdd({ name: `${name} ${n === 1 ? 'shot' : `shots ×${n}`} (${oz} oz)`, p: 0, c: 0, f: 0, other: kcal, kcal, src: 'manual' });
+              setN(1);
+            }}
+          >
+            <span>{name}</span>
+            <span style={{ fontSize: 11, fontWeight: 500, opacity: 0.8 }}>{kcal} kcal</span>
+          </button>
+        ))}
+      </div>
+      <p className="small muted">One tap adds it to the meal. Strong or heavy pours run higher, so use Extra kcal for those.</p>
+    </div>
+  );
+}
+
 // ---- manual entry by gram
 
 function Manual({ onAdd }: { onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>) => void }) {
@@ -494,8 +542,9 @@ function Manual({ onAdd }: { onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>) => v
 
       <details>
         <summary className="small purple" style={{ fontWeight: 600 }}>Alcohol or other calories</summary>
-        <div style={{ paddingTop: 8 }}>
-          <NumField label="Extra kcal" unit="kcal" value={other} onChange={setOther} decimals={false} />
+        <div className="stack" style={{ paddingTop: 8 }}>
+          <Spirits onAdd={onAdd} />
+          <NumField label="Extra kcal (beer, wine, anything else)" unit="kcal" value={other} onChange={setOther} decimals={false} />
         </div>
       </details>
 
