@@ -11,6 +11,11 @@ const MEALS = [1, 2, 3, 4, 5, 6];
 
 type Draft = Omit<FoodEntry, 'id'>;
 
+/** Alcohol and other extra calories are charged to carbs (4 kcal per gram) so the carbs left stay honest. */
+function foldExtra<T extends { c: number; other?: number }>(e: T): T {
+  return e.other ? { ...e, c: e.c + e.other / 4, other: undefined } : e;
+}
+
 export function Food({ today }: { today: string }) {
   const s = useStore();
   const [date, setDate] = useState(today);
@@ -353,12 +358,12 @@ function AddFood({ date, meal: initialMeal, tab: initialTab, onClose }: { date: 
   const addedKcal = added.reduce((a, x) => a + x.kcal, 0);
 
   const add = (e: Omit<Draft, 'date' | 'meal' | 't'>) => {
-    const id = actions.addFood({ ...e, date, meal, t: nowTime() });
+    const id = actions.addFood(foldExtra({ ...e, date, meal, t: nowTime() }));
     setAdded((a) => [...a, { id, name: e.name, kcal: e.kcal, meal }]);
     toast(`Added ${e.name} to meal ${meal}`);
   };
   const addMany = (list: Omit<Draft, 'date' | 'meal' | 't'>[], label: string) => {
-    const ids = actions.addFoods(list.map((e) => ({ ...e, date, meal, t: nowTime() })));
+    const ids = actions.addFoods(list.map((e) => foldExtra({ ...e, date, meal, t: nowTime() })));
     setAdded((a) => [...a, ...ids.map((id, i) => ({ id, name: list[i].name, kcal: list[i].kcal, meal }))]);
     toast(`Added ${label} to meal ${meal}`);
   };
@@ -546,6 +551,7 @@ function Manual({ onAdd }: { onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>) => v
         <div className="stack" style={{ paddingTop: 8 }}>
           <Spirits onAdd={onAdd} />
           <NumField label="Extra kcal (beer, wine, anything else)" unit="kcal" value={other} onChange={setOther} decimals={false} />
+          <p className="small muted">Counted against your carbs at 4 kcal per gram.</p>
         </div>
       </details>
 
@@ -555,8 +561,8 @@ function Manual({ onAdd }: { onAdd: (e: Omit<Draft, 'date' | 'meal' | 't'>) => v
           <div className="sg" style={{ fontSize: 24 }}>{kcal} <span className="muted small" style={{ fontWeight: 500 }}>kcal</span></div>
         </div>
         <div className="small muted" style={{ textAlign: 'right' }}>
-          {r1(eaten.p)} P · {r1(eaten.c)} C · {r1(eaten.f)} F
-          <div>4 / 4 / 9 kcal per gram</div>
+          {r1(eaten.p)} P · {r1(eaten.c + (other ?? 0) / 4)} C · {r1(eaten.f)} F
+          <div>{other ? 'Extra kcal counted as carbs' : '4 / 4 / 9 kcal per gram'}</div>
         </div>
       </div>
 
@@ -950,6 +956,7 @@ function EditEntry({ entry, onClose }: { entry: FoodEntry; onClose: () => void }
         <NumField label="Fat" unit="g" value={f} onChange={setF} />
       </div>
       <NumField label="Extra kcal" unit="kcal" value={other} onChange={setOther} decimals={false} />
+      {!!other && <p className="small muted">Saving moves these calories into carbs ({r1((other ?? 0) / 4)} g).</p>}
       <div className="pills" role="group" aria-label="Meal">
         {MEALS.map((n) => (
           <button key={n} className="pill" aria-pressed={meal === n} onClick={() => setMeal(n)}>Meal {n}</button>
@@ -965,7 +972,7 @@ function EditEntry({ entry, onClose }: { entry: FoodEntry; onClose: () => void }
           <button
             className="btn primary grow"
             onClick={() => {
-              actions.updateFood(entry.id, { name: name.trim() || entry.name, grams, p: m.p, c: m.c, f: m.f, other, kcal, meal });
+              actions.updateFood(entry.id, { name: name.trim() || entry.name, grams, p: m.p, c: m.c + (other ?? 0) / 4, f: m.f, other: undefined, kcal, meal });
               onClose();
             }}
           >
