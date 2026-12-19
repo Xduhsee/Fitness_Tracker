@@ -48,7 +48,7 @@ function toProduct(raw: Raw): Product | undefined {
 
 export type OffFailure = 'offline' | 'busy' | 'slow' | 'blocked' | 'limit';
 export class OffError extends Error {
-  constructor(public kind: OffFailure, public status?: number, public retryIn?: number) {
+  constructor(public kind: OffFailure, public status?: number, public retryIn?: number, public host?: string) {
     super(kind);
   }
 }
@@ -97,6 +97,7 @@ const SEARCH_HOST = 'https://search.openfoodfacts.org';
 export const TIMEOUT_MS = 10000;
 
 async function fetchJson<T>(url: string, outer?: AbortSignal): Promise<T> {
+  const host = url.replace(/^https?:\/\//, '').split('/')[0];
   const ac = new AbortController();
   let timedOut = false;
   const t = setTimeout(() => {
@@ -110,17 +111,17 @@ async function fetchJson<T>(url: string, outer?: AbortSignal): Promise<T> {
     if (res.status === 429) {
       const wait = Math.min(120, Math.max(15, parseInt(res.headers.get('retry-after') ?? '', 10) || 30));
       cooldownUntil = Date.now() + wait * 1000;
-      throw new OffError('limit', 429, wait);
+      throw new OffError('limit', 429, wait, host);
     }
-    if (res.status >= 500) throw new OffError('busy', res.status);
-    if (res.status === 401 || res.status === 403) throw new OffError('blocked', res.status);
-    if (!res.ok) throw new OffError('busy', res.status);
+    if (res.status >= 500) throw new OffError('busy', res.status, undefined, host);
+    if (res.status === 401 || res.status === 403) throw new OffError('blocked', res.status, undefined, host);
+    if (!res.ok) throw new OffError('busy', res.status, undefined, host);
     return (await res.json()) as T;
   } catch (e) {
     if (e instanceof OffError) throw e;
     if (outer?.aborted) throw e; // the caller cancelled (typed another letter); not a failure
-    if (timedOut) throw new OffError('slow');
-    throw new OffError(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'busy');
+    if (timedOut) throw new OffError('slow', undefined, undefined, host);
+    throw new OffError(typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'busy', undefined, undefined, host);
   } finally {
     clearTimeout(t);
     outer?.removeEventListener('abort', onOuter);
@@ -143,8 +144,19 @@ async function getFrom<T>(path: string, signal?: AbortSignal): Promise<T> {
   throw last;
 }
 
+/** Short technical tag so a failure can be reported precisely, e.g. "HTTP 403 · world.openfoodfacts.org". */
+function detail(e: unknown): string {
+  if (!(e instanceof OffError)) return '';
+  const bits = [e.status ? `HTTP ${e.status}` : e.kind === 'busy' ? 'no response' : e.kind === 'slow' ? 'timed out' : '', e.host ?? ''].filter(Boolean);
+  return bits.length ? ` [${bits.join(' · ')}]` : '';
+}
+
 /** What to tell the person. */
 export function explain(e: unknown): string {
+  return explainBase(e) + detail(e);
+}
+
+function explainBase(e: unknown): string {
   const k = e instanceof OffError ? e.kind : 'busy';
   if (k === 'offline') return "You're offline. Use Grams or Saved, or try again with a connection.";
   if (k === 'limit') {
