@@ -96,14 +96,14 @@ const HOSTS = ['https://world.openfoodfacts.org', 'https://us.openfoodfacts.org'
 const SEARCH_HOST = 'https://search.openfoodfacts.org';
 export const TIMEOUT_MS = 10000;
 
-async function fetchJson<T>(url: string, outer?: AbortSignal, missing404?: T): Promise<T> {
+async function fetchJson<T>(url: string, outer?: AbortSignal, missing404?: T, ms = TIMEOUT_MS): Promise<T> {
   const host = url.replace(/^https?:\/\//, '').split('/')[0];
   const ac = new AbortController();
   let timedOut = false;
   const t = setTimeout(() => {
     timedOut = true;
     ac.abort();
-  }, TIMEOUT_MS);
+  }, ms);
   const onOuter = () => ac.abort();
   outer?.addEventListener('abort', onOuter);
   try {
@@ -184,9 +184,9 @@ export async function byBarcode(code: string, signal?: AbortSignal): Promise<Pro
 
 type SalHit = Omit<Raw, 'brands'> & { brands?: string | string[] };
 
-async function searchNew(term: string, signal?: AbortSignal): Promise<Product[]> {
-  const url = `${SEARCH_HOST}/search?q=${encodeURIComponent(term)}&page_size=20&fields=${FIELDS}`;
-  const j = await fetchJson<{ hits?: SalHit[] }>(url, signal);
+async function searchNew(term: string, signal?: AbortSignal, ms?: number): Promise<Product[]> {
+  const url = `${SEARCH_HOST}/search?q=${encodeURIComponent(term)}&page_size=40&fields=${FIELDS}`;
+  const j = await fetchJson<{ hits?: SalHit[] }>(url, signal, undefined, ms);
   return (j.hits ?? [])
     .map((h) => toProduct({ ...h, brands: Array.isArray(h.brands) ? h.brands.join(',') : h.brands }))
     .filter((x): x is Product => !!x && x.complete);
@@ -204,20 +204,59 @@ export async function search(q: string, signal?: AbortSignal): Promise<Product[]
   return out;
 }
 
+// ---- relevance: the legacy search matches words anywhere (ingredients, categories), so "whole egg" returns mayonnaise and foie gras.
+const fold = (x: string) => x.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+
+/** Keeps products whose name or brand holds every word typed, best match first. Falls back to partial matches rather than nothing. */
+export function refine(term: string, list: Product[]): { list: Product[]; good: number } {
+  const q = fold(term).trim();
+  const tokens = q.split(/\s+/).filter(Boolean);
+  if (!tokens.length) return { list, good: list.length };
+  const scored = list.map((p) => {
+    const name = fold(p.name);
+    const hay = name + ' ' + fold(p.brand ?? '');
+    const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const hit = tokens.filter((t) => hay.includes(t)).length;
+    const wholeWord = tokens.filter((t) => words.includes(t) || words.includes(t.replace(/s$/, '')) || words.includes(t + 's')).length;
+    let score = hit * 10 + wholeWord * 6 - name.length / 12;
+    if (name === q) score += 100;
+    else if (name.startsWith(q)) score += 50;
+    else if (name.includes(q)) score += 30;
+    return { p, all: hit === tokens.length, hit, score };
+  });
+  const all = scored.filter((x) => x.all).sort((a, b) => b.score - a.score);
+  if (all.length) return { list: all.map((x) => x.p), good: all.length };
+  const some = scored.filter((x) => x.hit > 0 && fold(x.p.name).includes(tokens[0]!)).sort((a, b) => b.score - a.score);
+  return { list: some.map((x) => x.p), good: 0 };
+}
+
+const merge = (a: Product[], b: Product[]) => {
+  const seen = new Set(a.map((x) => x.code || x.name));
+  return [...a, ...b.filter((x) => !seen.has(x.code || x.name))];
+};
+
 async function searchNet(term: string, signal?: AbortSignal): Promise<Product[]> {
-  const path = `/cgi/search.pl?search_terms=${encodeURIComponent(term)}&search_simple=1&action=process&json=1&page_size=20&fields=${FIELDS}`;
+  const path = `/cgi/search.pl?search_terms=${encodeURIComponent(term)}&search_simple=1&action=process&json=1&page_size=40&fields=${FIELDS}`;
+  let legacy: Product[] = [];
+  let legacyErr: unknown;
   try {
     const j = await getFrom<{ products?: Raw[] }>(path, signal);
-    return (j.products ?? []).map(toProduct).filter((x): x is Product => !!x && x.complete);
+    legacy = (j.products ?? []).map(toProduct).filter((x): x is Product => !!x && x.complete);
   } catch (e) {
     if (signal?.aborted) throw e;
     if (e instanceof OffError && e.kind === 'limit') throw e;
-    // The older search endpoint is the one that falls over most. Try the newer search service before giving up.
+    legacyErr = e;
+  }
+  let r = refine(term, legacy);
+  // The older search is the one that falls over most, and its ranking is loose. Ask the newer search service when it failed or found few close matches.
+  if (legacyErr || r.good < 8) {
     try {
-      return await searchNew(term, signal);
+      const extra = await searchNew(term, signal, legacyErr ? undefined : 4000);
+      r = refine(term, merge(legacy, extra));
     } catch (e2) {
       if (signal?.aborted) throw e2;
-      throw e;
+      if (legacyErr) throw legacyErr;
     }
   }
+  return r.list.slice(0, 30);
 }
