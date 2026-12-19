@@ -96,7 +96,7 @@ const HOSTS = ['https://world.openfoodfacts.org', 'https://us.openfoodfacts.org'
 const SEARCH_HOST = 'https://search.openfoodfacts.org';
 export const TIMEOUT_MS = 10000;
 
-async function fetchJson<T>(url: string, outer?: AbortSignal): Promise<T> {
+async function fetchJson<T>(url: string, outer?: AbortSignal, missing404?: T): Promise<T> {
   const host = url.replace(/^https?:\/\//, '').split('/')[0];
   const ac = new AbortController();
   let timedOut = false;
@@ -113,6 +113,8 @@ async function fetchJson<T>(url: string, outer?: AbortSignal): Promise<T> {
       cooldownUntil = Date.now() + wait * 1000;
       throw new OffError('limit', 429, wait, host);
     }
+    // For a single product the database answers 404 when it simply has no entry for that barcode. That is an answer, not an outage.
+    if (res.status === 404 && missing404 !== undefined) return missing404;
     if (res.status >= 500) throw new OffError('busy', res.status, undefined, host);
     if (res.status === 401 || res.status === 403) throw new OffError('blocked', res.status, undefined, host);
     if (!res.ok) throw new OffError('busy', res.status, undefined, host);
@@ -129,12 +131,12 @@ async function fetchJson<T>(url: string, outer?: AbortSignal): Promise<T> {
 }
 
 /** Tries each server in turn, then the same server once more. Cancels are passed straight through. */
-async function getFrom<T>(path: string, signal?: AbortSignal): Promise<T> {
+async function getFrom<T>(path: string, signal?: AbortSignal, missing404?: T): Promise<T> {
   if (cooldownLeft() > 0) throw new OffError('limit', 429, cooldownLeft());
   let last: unknown;
   for (const base of [...HOSTS, HOSTS[0]]) {
     try {
-      return await fetchJson<T>(base + path, signal);
+      return await fetchJson<T>(base + path, signal, missing404);
     } catch (e) {
       if (signal?.aborted) throw e;
       last = e;
@@ -173,7 +175,7 @@ export async function byBarcode(code: string, signal?: AbortSignal): Promise<Pro
   if (clean.length < 6) return undefined;
   const hit = readCache<Product>(KB)[clean];
   if (hit) return hit;
-  const j = await getFrom<{ status?: number; product?: Raw }>(`/api/v2/product/${clean}.json?fields=${FIELDS}`, signal);
+  const j = await getFrom<{ status?: number; product?: Raw }>(`/api/v2/product/${clean}.json?fields=${FIELDS}`, signal, { status: 0 });
   if (j.status !== 1 || !j.product) return undefined;
   const p = toProduct({ ...j.product, code: clean });
   if (p?.complete) writeCache(KB, clean, p, 150);

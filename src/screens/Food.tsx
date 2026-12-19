@@ -728,7 +728,7 @@ function Scan({ onPick }: { onPick: (p: off.Product) => void }) {
     setMsg('');
     try {
       const p = await off.byBarcode(c);
-      if (!p) setMsg(`No product found for ${c}. Enter the label values under Grams.`);
+      if (!p) setMsg(`No product found for ${c}. It isn't in the food database yet. Enter the label values under Grams.`);
       else if (!p.complete) setMsg(`${p.name} has no macro data in the database. Enter the label values under Grams.`);
       else onPick(p);
     } catch (e) {
