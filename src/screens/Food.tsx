@@ -596,11 +596,29 @@ function AmountSheet({ target, onAdd, onClose }: { target: AmountTarget; onAdd: 
   const m: Macro = per100 ? scale(per100, qty ?? 0) : { p: r1((serving?.p ?? 0) * (qty ?? 0)), c: r1((serving?.c ?? 0) * (qty ?? 0)), f: r1((serving?.f ?? 0) * (qty ?? 0)) };
   const kcal = kcalOf(m);
   const [save, setSave] = useState(target.kind === 'product');
+  // Servings stepper: a database product with a serving size counts in grams, a saved per-serving food counts in servings.
+  const unitG = target.kind === 'product' ? (target.product.servingG ?? 0) : per100 ? 0 : 1;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const nServ = unitG ? (qty ?? 0) / unitG : 0;
+  const stepServ = (n: number) => setQty(Math.round(Math.max(0.5, n) * unitG * 10) / 10);
 
   return (
     <Sheet title={name.length > 28 ? name.slice(0, 27) + '…' : name} onClose={onClose}>
       {target.kind === 'product' && target.product.brand && <p className="small muted">{target.product.brand}</p>}
-      <NumField label={per100 ? 'Weight' : 'Servings'} unit={unitLabel} value={qty} onChange={setQty} autoFocus />
+      {unitG ? (
+        <div className="row between" style={{ minHeight: 52 }}>
+          <div>
+            <div className="small muted" style={{ letterSpacing: '.08em', textTransform: 'uppercase' }}>Servings</div>
+            {target.kind === 'product' && <div className="small muted">{r0(unitG)} g each</div>}
+          </div>
+          <div className="row" style={{ gap: 4 }}>
+            <button className="icon-btn" aria-label="Fewer servings" disabled={!qty || nServ <= 0.5} style={{ opacity: !qty || nServ <= 0.5 ? 0.3 : 1 }} onClick={() => stepServ(nServ > 1 ? nServ - 1 : nServ - 0.5)}>−</button>
+            <span className="sg" style={{ minWidth: 40, textAlign: 'center' }} aria-live="polite">{nServ ? r2(nServ) : '–'}</span>
+            <button className="icon-btn" aria-label="More servings" disabled={nServ >= 20} style={{ opacity: nServ >= 20 ? 0.3 : 1 }} onClick={() => stepServ(nServ < 1 ? 1 : nServ + 1)}>+</button>
+          </div>
+        </div>
+      ) : null}
+      <NumField label={per100 ? 'Weight' : 'Servings'} unit={unitLabel} value={qty} onChange={setQty} autoFocus={!unitG} />
       {per100 && (
         <div className="pills">
           {[50, 100, 150, 200, 250, 300].map((g) => (
